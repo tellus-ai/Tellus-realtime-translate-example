@@ -17,6 +17,8 @@ export function dartDefines(env) {
     REALTIME_SPEECH_WS_URL: value('REALTIME_SPEECH_WS_URL'),
     APP_ORIGIN: value('APP_ORIGIN'),
     TELLUS_DENOISE: String(value('TELLUS_DENOISE') === 'true'),
+    // On unless set to false: the app's VAD marks where each utterance ends (`client_vad`).
+    TELLUS_CLIENT_VAD: String(value('TELLUS_CLIENT_VAD') !== 'false'),
   };
   // A secret pasted into a setting that is copied into the app would be built into it as well.
   const copied = ['TELLUS_EXAMPLE_SERVER_URL', 'TELLUS_EXAMPLE_API_URL', 'REALTIME_SPEECH_WS_URL', 'APP_ORIGIN'];

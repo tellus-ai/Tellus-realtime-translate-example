@@ -17,6 +17,11 @@ abstract final class RealtimeSpeechConfig {
   static final String websocketBaseUrl = _url(const String.fromEnvironment('REALTIME_SPEECH_WS_URL'), 'wss://public.speech.tellus.ai.kr');
   static final String appOrigin = _url(const String.fromEnvironment('APP_ORIGIN'), 'https://devapp.tellus.ai.kr');
 
+  /// Whether the app runs the Audio SDK's VAD and tells the server where each utterance ends
+  /// (`client_vad`). On by default: the server then finalizes at the app's speech gate instead of
+  /// the speech-to-text provider's own end-of-speech detection.
+  static const bool clientVad = bool.fromEnvironment('TELLUS_CLIENT_VAD', defaultValue: true);
+
   /// Whether denoise starts on. The switch on the screen changes it at any time.
   static const bool denoiseInitiallyEnabled = bool.fromEnvironment('TELLUS_DENOISE');
 }

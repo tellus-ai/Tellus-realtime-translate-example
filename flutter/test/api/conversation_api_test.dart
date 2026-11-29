@@ -34,15 +34,15 @@ void main() {
       });
     }
 
-    test('saves the two languages through the /v1 settings route, with client VAD off', () async {
+    test('saves the two languages and client VAD through the /v1 settings route', () async {
       final client = answering(200, {'statusCode': '200', 'message': ['ok'], 'data': {}});
-      await saveInterpretationSettings(endpoints, 'conversation-1', 'ko-KR', 'en-US', client: client);
+      await saveInterpretationSettings(endpoints, 'conversation-1', 'ko-KR', 'en-US', clientVad: true, client: client);
 
       expect(sent.single.method, 'POST');
       expect('${sent.single.url}', 'https://example.test/v1/conversations/conversation-1/settings');
       expect(jsonDecode(sent.single.body), {
         'languages': ['ko-KR', 'en-US'],
-        'transcription': {'client_vad': false},
+        'transcription': {'client_vad': true},
       });
       // No credential: the example server adds the API key.
       expect(sent.single.headers, exampleHeaders);
@@ -226,7 +226,7 @@ void main() {
     });
 
     group('createConversation and saveInterpretationSettings', () {
-      Future<void> saveSettings() => saveInterpretationSettings(endpoints, 'c1', 'ko-KR', 'en-US', client: client);
+      Future<void> saveSettings() => saveInterpretationSettings(endpoints, 'c1', 'ko-KR', 'en-US', clientVad: true, client: client);
 
       test('retry 503', () => fakeAsync((async) {
         replies = [503, (200, {'conversation_id': 'c1'}), 503, 200];

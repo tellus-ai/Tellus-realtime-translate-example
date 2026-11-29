@@ -67,6 +67,7 @@ test('writes the dart defines, serves while Flutter runs, and exits with Flutter
         REALTIME_SPEECH_WS_URL: '',
         APP_ORIGIN: '',
         TELLUS_DENOISE: 'false',
+        TELLUS_CLIENT_VAD: 'true',
       },
       status: 502,
       body: '{"message":["The speech server could not be reached."]}',

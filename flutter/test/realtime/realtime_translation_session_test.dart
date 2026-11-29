@@ -85,8 +85,12 @@ class FakeMicrophone implements MicrophoneRecorder {
     return denoiseEnabled = enabled;
   }
 
+  /// The `vad` of the last prepare().
+  bool? preparedWithVad;
+
   @override
-  Future<void> prepare() async {
+  Future<void> prepare({required bool vad}) async {
+    preparedWithVad = vad;
     if (prepareError case final error?) throw error;
   }
 
@@ -140,9 +144,10 @@ class FakeMicrophone implements MicrophoneRecorder {
   }
 
   /// The capture delivers one 20 ms Opus packet.
-  void emit() {
+  void emit({String? gateEvent}) {
     _onFrame?.call(
       AudioChunk(
+        gateEvent: gateEvent,
         data: Uint8List(30),
         codec: 'opus',
         sampleRate: 16000,
@@ -392,8 +397,8 @@ class Harness {
   void elapse(Duration duration) => async.elapse(duration);
 
   /// Starts the session and lets the start run as far as it gets without the clock.
-  void start() {
-    session.start(input);
+  void start([StartConversationInput startInput = input]) {
+    session.start(startInput);
     flush();
   }
 
@@ -463,8 +468,9 @@ void main() {
       }
       expect(jsonDecode(h.httpRequests[1].body), {
         'languages': ['ko-KR', 'en-US'],
-        'transcription': {'client_vad': false},
+        'transcription': {'client_vad': true},
       });
+      expect(h.microphone.preparedWithVad, isTrue);
       expect(jsonDecode(h.httpRequests[2].body), {'session_kind': 'conversation', 'session_id': 'conversation-1'});
 
       // The token goes in a header, so no credential is in a URL.
@@ -494,10 +500,60 @@ void main() {
         'status_seq': 1,
         'boundary_sample': 0,
         'mic': {'state': 'capturing'},
-        'vad': {'enabled': false},
+        'vad': {'enabled': true},
       });
       expect(h.audioSocket.sent[1], hasLength(30));
       expect(h.resultSocket.sent, isEmpty);
+    });
+
+    Map<String, Object?> gate(Map<String, Object?> status) =>
+        {'sample': status['boundary_sample'], 'state': (status['mic'] as Map)['state'], 'vad': status['vad']};
+
+    sessionTest('sends each speech gate transition of the SDK VAD before the audio it starts at', (h) {
+      h.start();
+      h.microphone.emit();
+      h.microphone.emit(gateEvent: 'speech_gate_opened');
+      h.microphone.emit();
+      h.microphone.emit(gateEvent: 'speech_gate_closed');
+
+      expect(h.audioSocket.sent.map(FakeSocket.describe), [
+        'audio.status capturing', 'audio frame', 'audio.status capturing', 'audio frame', 'audio frame',
+        'audio.status capturing', 'audio frame',
+      ]);
+      expect(h.audioSocket.statuses.skip(1).map(gate), [
+        {'sample': 320, 'state': 'capturing', 'vad': {'enabled': true, 'event': 'speech_gate_opened'}},
+        {'sample': 960, 'state': 'capturing', 'vad': {'enabled': true, 'event': 'speech_gate_closed'}},
+      ]);
+    });
+
+    for (final (name, action, state) in [
+      ('Pause', (Harness h) => h.run(h.session.pause()), 'paused'),
+      ('Stop', (Harness h) => h.session.stop(), 'idle'),
+    ]) {
+      sessionTest('closes a speech gate that is still open before $name', (h) {
+        h.start();
+        h.microphone.emit(gateEvent: 'speech_gate_opened');
+        h.microphone.emit();
+        action(h);
+        h.flush();
+
+        expect(h.audioSocket.statuses.skip(1).map(gate).take(3), [
+          {'sample': 0, 'state': 'capturing', 'vad': {'enabled': true, 'event': 'speech_gate_opened'}},
+          {'sample': 640, 'state': 'capturing', 'vad': {'enabled': true, 'event': 'speech_gate_closed'}},
+          {'sample': 640, 'state': state, 'vad': {'enabled': true}},
+        ]);
+      });
+    }
+
+    sessionTest('without client VAD saves client_vad false, keeps the SDK VAD off and ignores gate events', (h) {
+      h.start(const StartConversationInput(sourceLanguage: 'ko-KR', targetLanguage: 'en-US', clientVad: false));
+      h.microphone.emit(gateEvent: 'speech_gate_opened');
+
+      expect(jsonDecode(h.httpRequests[1].body)['transcription'], {'client_vad': false});
+      expect(h.microphone.preparedWithVad, isFalse);
+      expect(h.audioSocket.statuses.map(gate), [
+        {'sample': 0, 'state': 'capturing', 'vad': {'enabled': false}},
+      ]);
     });
 
     // A capture that started when the socket opened would record before the engine has its

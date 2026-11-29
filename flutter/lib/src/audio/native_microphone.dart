@@ -6,7 +6,8 @@ abstract interface class MicrophoneRecorder {
 
   /// Returns the setting that is in effect afterwards.
   Future<bool> setDenoiseEnabled(bool enabled);
-  Future<void> prepare();
+  /// [vad] turns on the Audio SDK's VAD, which reports speech gate transitions on its chunks.
+  Future<void> prepare({required bool vad});
 
   /// Approves the capture on an open `/v1/audio` socket. [getAccessToken] is called for the first
   /// approval and again for every renewal. [onError] reports an approval that is lost later.
@@ -55,7 +56,7 @@ class NativeMicrophone implements MicrophoneRecorder {
   }
 
   @override
-  Future<void> prepare() async {
+  Future<void> prepare({required bool vad}) async {
     // The stop() below counts one generation. Another stop() while it releases the previous
     // capture counts one more, and cancels this prepare.
     final generation = _generation + 1;
@@ -71,7 +72,7 @@ class NativeMicrophone implements MicrophoneRecorder {
           bitrateBps: 64000,
           denoiseEnabled: _denoise,
           denoiseMode: 'close_talk',
-          vadEnabled: false,
+          vadEnabled: vad,
           echoCancellationEnabled: true,
         ),
       );

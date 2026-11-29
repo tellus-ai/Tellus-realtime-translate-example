@@ -21,6 +21,7 @@ test('writes the app settings without the API key and the installation token', t
     REALTIME_SPEECH_WS_URL: 'wss://socket.invalid',
     APP_ORIGIN: 'https://app.invalid',
     TELLUS_DENOISE: 'true',
+    TELLUS_CLIENT_VAD: 'false',
   }, file);
 
   const written = readFileSync(file, 'utf8');
@@ -32,6 +33,7 @@ test('writes the app settings without the API key and the installation token', t
     REALTIME_SPEECH_WS_URL: 'wss://socket.invalid',
     APP_ORIGIN: 'https://app.invalid',
     TELLUS_DENOISE: 'true',
+    TELLUS_CLIENT_VAD: 'false',
   });
 });
 
@@ -50,6 +52,7 @@ test('points the app at this computer on the development server port unless an a
     REALTIME_SPEECH_WS_URL: '',
     APP_ORIGIN: '',
     TELLUS_DENOISE: 'false',
+    TELLUS_CLIENT_VAD: 'true',
   });
   assert.equal(dartDefines({ TELLUS_EXAMPLE_SERVER_PORT: '9090' }).TELLUS_EXAMPLE_SERVER_URL, 'http://localhost:9090');
 });

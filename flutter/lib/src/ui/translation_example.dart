@@ -95,7 +95,13 @@ class _TranslationExampleState extends State<TranslationExample> {
       _startError = null;
     });
     try {
-      await _session.start(StartConversationInput(sourceLanguage: _sourceLanguage, targetLanguage: _targetLanguage));
+      await _session.start(
+        StartConversationInput(
+          sourceLanguage: _sourceLanguage,
+          targetLanguage: _targetLanguage,
+          clientVad: RealtimeSpeechConfig.clientVad,
+        ),
+      );
     } catch (error) {
       // start() throws only for input it rejects, such as the same language twice.
       // Failures after that are in the snapshot.

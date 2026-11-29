@@ -80,6 +80,9 @@ class RealtimeTranslationSession {
   Future<void>? _pendingEnd;
   int _generation = 0;
   int _sampleCursor = 0;
+  // `client_vad` of the current Conversation, and whether the app's speech gate is open.
+  bool _clientVad = false;
+  bool _vadGateOpen = false;
   int _statusSequence = 0;
   bool _desiredPaused = false;
   Future<void> _lifecycleQueue = Future.value();
@@ -157,6 +160,8 @@ class RealtimeTranslationSession {
     _microphoneRestartedAt = null;
     _sampleCursor = 0;
     _statusSequence = 0;
+    _clientVad = input.clientVad;
+    _vadGateOpen = false;
     _desiredPaused = false;
     _acceptingAudio = false;
     _update(
@@ -169,7 +174,7 @@ class RealtimeTranslationSession {
       denoise: DenoiseSnapshot(enabled: _snapshot.denoise.enabled, updating: _snapshot.denoise.updating),
     );
     try {
-      await _microphone.prepare();
+      await _microphone.prepare(vad: input.clientVad);
       if (generation != _generation) return;
       if (!_microphone.audioSdkReady) throw StateError('Audio SDK is required. Non-SDK audio capture is not supported.');
       final denoise = _snapshot.denoise;
@@ -193,6 +198,7 @@ class RealtimeTranslationSession {
         conversationId,
         input.sourceLanguage,
         input.targetLanguage,
+        clientVad: input.clientVad,
         client: _httpClient,
       );
       if (generation != _generation) return;
@@ -266,6 +272,7 @@ class RealtimeTranslationSession {
     try {
       await _microphone.pause();
       if (generation != _generation || _snapshot.phase != SessionPhase.recording) return;
+      _closeVadGate();
       _sendAudioStatus('paused');
       _update(phase: SessionPhase.paused);
     } catch (error) {
@@ -308,6 +315,7 @@ class RealtimeTranslationSession {
       denoise: DenoiseSnapshot(enabled: _snapshot.denoise.enabled, error: _snapshot.denoise.error),
     );
     _acceptingAudio = false;
+    _closeVadGate();
     _sendAudioStatus('idle');
     final conversationId = _snapshot.conversationId;
     // The status above makes the server finish the last utterance; its finals arrive on Result.
@@ -539,8 +547,9 @@ class RealtimeTranslationSession {
       await _reconnectPreparation;
       if (superseded()) return;
       _reconnectPreparation = null;
-      // A new `/v1/audio` socket counts samples from 0 again.
+      // A new `/v1/audio` socket counts samples from 0 again, with a closed speech gate.
       _sampleCursor = 0;
+      _vadGateOpen = false;
       if (!await _openSocket(SocketKind.audio, conversationId, accessToken)) return;
       await _resumeAudio(generation);
     }
@@ -593,14 +602,28 @@ class RealtimeTranslationSession {
     final phase = _snapshot.phase;
     if (!_acceptingAudio || (phase != SessionPhase.recording && phase != SessionPhase.stopping)) return;
     final socket = _sockets[SocketKind.audio];
-    if (socket == null || !socket.isOpen || chunk.data.isEmpty) return;
+    if (socket == null || !socket.isOpen) return;
+    // The gate event applies at the first sample of this chunk, so it goes out before the audio.
+    final event = chunk.gateEvent;
+    if (_clientVad && (event == 'speech_gate_opened' || event == 'speech_gate_closed')) {
+      _vadGateOpen = event == 'speech_gate_opened';
+      _sendAudioStatus('capturing', event: event);
+    }
+    if (chunk.data.isEmpty) return;
     socket.sendBytes(chunk.data);
     _sampleCursor += chunk.sampleCount;
   }
 
   /// `mic.state` is `capturing`, `paused` or `idle`. `boundary_sample` is the number of samples
   /// sent on this socket so far.
-  void _sendAudioStatus(String state) {
+  /// Ends an utterance the app's speech gate left open, before audio stops for Pause or Stop.
+  void _closeVadGate() {
+    if (!_clientVad || !_vadGateOpen) return;
+    _vadGateOpen = false;
+    _sendAudioStatus('capturing', event: 'speech_gate_closed');
+  }
+
+  void _sendAudioStatus(String state, {String? event}) {
     final socket = _sockets[SocketKind.audio];
     if (socket == null || !socket.isOpen) return;
     _statusSequence += 1;
@@ -611,8 +634,7 @@ class RealtimeTranslationSession {
         'status_seq': _statusSequence,
         'boundary_sample': _sampleCursor,
         'mic': {'state': state},
-        // This example does not run VAD in the app.
-        'vad': {'enabled': false},
+        'vad': {'enabled': _clientVad, 'event': ?event},
       }),
     );
   }

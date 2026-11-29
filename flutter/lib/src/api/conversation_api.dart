@@ -15,10 +15,13 @@ class RealtimeEndpoints {
 }
 
 class StartConversationInput {
-  const StartConversationInput({required this.sourceLanguage, required this.targetLanguage});
+  const StartConversationInput({required this.sourceLanguage, required this.targetLanguage, this.clientVad = true});
 
   final String sourceLanguage;
   final String targetLanguage;
+
+  /// The app's VAD marks the end of each utterance (`client_vad`).
+  final bool clientVad;
 }
 
 class IssuedAccessToken {
@@ -40,19 +43,20 @@ Future<String> createConversation(RealtimeEndpoints endpoints, {http.Client? cli
   return conversationId;
 }
 
-/// Saves the two languages. This example never runs VAD in the app, so `client_vad` is always false.
+/// Saves the two languages and whether the app's VAD marks the end of each utterance.
 Future<void> saveInterpretationSettings(
   RealtimeEndpoints endpoints,
   String conversationId,
   String sourceLanguage,
   String targetLanguage, {
+  required bool clientVad,
   http.Client? client,
 }) async {
   await postJson(
     '${endpoints.apiBaseUrl}/v1/conversations/${Uri.encodeComponent(conversationId)}/settings',
     body: {
       'languages': [sourceLanguage, targetLanguage],
-      'transcription': {'client_vad': false},
+      'transcription': {'client_vad': clientVad},
     },
     client: client,
   );

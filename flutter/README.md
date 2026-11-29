@@ -72,7 +72,7 @@ POST /__tellus/api/v1/conversations/{id}/end ───────────�
 
 - 처리·전송: Opus, 16kHz mono, 20ms
 - denoise: 기본 비활성화이며 `.env`의 `TELLUS_DENOISE=true`로 켠 상태에서 시작할 수 있다. 켜면 `close_talk` 모드로 동작해 마이크 가까이에서 말한 소리만 통과시키고 먼 소리는 무음으로 만든다. **Noise Reduction (Denoise)** 스위치로 Start 전과 녹음·일시정지 중에 변경할 수 있고, **Audio SDK denoise**에 적용 상태를 표시한다.
-- VAD: 앱에서 VAD를 실행하지 않는다. settings에 `client_vad: false`를 저장하고 gate 이벤트를 보내지 않으므로, 발화 경계는 서버 VAD가 정한다.
+- VAD: 기본으로 SDK의 Silero VAD를 켜고 settings에 `client_vad: true`를 저장한다. SDK 청크의 `speech_gate_opened`·`speech_gate_closed`를 그 청크 오디오보다 먼저 `audio.status`의 `vad.event`로 보내고, 서버는 `speech_gate_closed`에서 발화를 끝낸다. Pause·Stop 때 열린 gate는 닫고 보낸다. 음성 인식 업체의 끝 감지는 쓰지 않는다. 그 끝 감지는 스트림이 정확히 0인 무음으로 시작하면 문장 경계를 놓쳐, 다음 문장 첫 단어를 앞 final에 붙이는 경우가 있었다(denoise `close_talk`가 먼 소리를 0으로 만든다). `.env`의 `TELLUS_CLIENT_VAD=false`로 끄면 `client_vad: false`로 저장하고 SDK VAD도 끈다.
 - 마이크 재시작: iOS가 오디오 하드웨어 구성(샘플레이트 등)을 바꾸면 OS 오디오 엔진이 멈춘다. 이때 같은 승인으로 마이크를 한 번 다시 시작하며, 1분 안에 다시 바뀌거나 재시작이 실패하면 오류로 세션을 끝낸다. 다른 캡처 오류는 바로 세션을 끝낸다.
 
 네트워크 종료·재연결 정책은 [공통 API 문서](../README.md#api-contract)를 따른다.
@@ -92,10 +92,11 @@ POST /__tellus/api/v1/conversations/{id}/end ───────────�
 | `TELLUS_EXAMPLE_API_URL` | 앱 | 개발 서버 대신 사용할, 같은 네 경로를 제공하는 서버 |
 | `TELLUS_EXAMPLE_API_CLIENTS` | 개발 서버 | loopback 외에 호출과 녹음 저장을 허용할 기기 IP(쉼표로 구분) |
 | `TELLUS_DENOISE` | 앱 | `true`이면 denoise를 켠 상태로 시작한다. |
+| `TELLUS_CLIENT_VAD` | 앱 | 기본 `true`. `false`이면 앱 VAD를 끄고 발화 끝을 음성 인식 업체의 끝 감지에 맡긴다(`client_vad: false`). |
 | `TELLUS_AUDIO_DOWNLOAD_BASE_URL` | setup | 엔진을 내려받을 서버. 설치 토큰의 환경과 같아야 한다. |
 | `TELLUS_AUDIO_ENGINE_TOKEN` | setup | Tellus API 콘솔에서 발급한 설치 토큰 |
 
-앱에 전달하는 값은 `.dart-defines.json`의 여섯 개(`TELLUS_API_KEY_CONFIGURED`, `TELLUS_EXAMPLE_SERVER_URL`, `TELLUS_EXAMPLE_API_URL`, `REALTIME_SPEECH_WS_URL`, `APP_ORIGIN`, `TELLUS_DENOISE`)뿐이며 `lib/src/config/realtime_speech_config.dart`가 읽는다. API 키와 설치 토큰은 이 파일에 쓰지 않는다. 이 값은 빌드할 때 앱에 들어가고 개발 서버는 시작할 때 `.env`를 읽으므로, 설정을 바꾼 뒤에는 `npm start`를 다시 실행한다.
+앱에 전달하는 값은 `.dart-defines.json`의 일곱 개(`TELLUS_API_KEY_CONFIGURED`, `TELLUS_EXAMPLE_SERVER_URL`, `TELLUS_EXAMPLE_API_URL`, `REALTIME_SPEECH_WS_URL`, `APP_ORIGIN`, `TELLUS_DENOISE`, `TELLUS_CLIENT_VAD`)뿐이며 `lib/src/config/realtime_speech_config.dart`가 읽는다. API 키와 설치 토큰은 이 파일에 쓰지 않는다. 이 값은 빌드할 때 앱에 들어가고 개발 서버는 시작할 때 `.env`를 읽으므로, 설정을 바꾼 뒤에는 `npm start`를 다시 실행한다.
 
 ## 검증
 

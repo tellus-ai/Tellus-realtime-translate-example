@@ -49,11 +49,11 @@ void main() {
   // releasing the capture of the last session must not create a new one after that.
   test('creates no capture when stop() arrives while prepare() releases the previous one', () async {
     final microphone = NativeMicrophone();
-    await microphone.prepare();
+    await microphone.prepare(vad: true);
     expect(microphone.audioSdkReady, isTrue);
 
     final releasing = natives.single.statusGate = Completer<void>();
-    final preparing = microphone.prepare();
+    final preparing = microphone.prepare(vad: true);
     await microphone.stop();
     releasing.complete();
     await preparing;
