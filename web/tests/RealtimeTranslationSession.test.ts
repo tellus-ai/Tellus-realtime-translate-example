@@ -637,10 +637,11 @@ describe('RealtimeTranslationSession reconnects', () => {
 
     microphone.emit();
     await flush();
-    // Status first, then audio counted from sample 0 again; client VAD stays disabled.
-    const [status, frame] = reopened.sent;
+    // Status first, then audio counted from sample 0 again; the gate starts closed on the new socket.
+    const [status, opened, frame] = reopened.sent;
     expect(JSON.parse(status as string)).toMatchObject({ boundary_sample: 0, mic: { state: 'capturing' } });
-    expect(JSON.parse(status as string).vad).toEqual({ enabled: false });
+    expect(JSON.parse(status as string).vad).toEqual({ enabled: true });
+    expect(JSON.parse(opened as string).vad).toEqual({ enabled: true, event: 'speech_gate_opened' });
     expect(frame).toBeInstanceOf(ArrayBuffer);
     // status_seq keeps counting through the Conversation.
     expect(JSON.parse(status as string).status_seq).toBeGreaterThan(
@@ -1081,17 +1082,17 @@ describe('RealtimeTranslationSession stop', () => {
 
     const stopped = session.stop();
     await flush();
-    expect(timeline).toEqual(['audio.status idle']);
+    expect(timeline).toEqual(['audio.status capturing speech_gate_closed', 'audio.status idle']);
     expect(session.getSnapshot().phase).toBe('stopping');
 
     await vi.advanceTimersByTimeAsync(1_000);
     resultSocket.receive(result('transcript.final', 0, '안녕하세요.'));
     await flush();
     // The transcript is final, but its translation is still missing.
-    expect(timeline).toHaveLength(1);
+    expect(timeline).toHaveLength(2);
     resultSocket.receive(result('translation.final', 0, 'Hello.', 'en-US'));
     await flush();
-    expect(timeline.slice(1)).toEqual(['audio close', `POST ${END_PATH}`]);
+    expect(timeline.slice(2)).toEqual(['audio close', `POST ${END_PATH}`]);
     expect(audioSocket.detached).toBe(true);
     expect(resultSocket.readyState).toBe(FakeSocket.OPEN);
     expect(session.getSnapshot().phase).toBe('stopping');
@@ -1100,7 +1101,7 @@ describe('RealtimeTranslationSession stop', () => {
     resultSocket.receive(result('transcript.final', 1, '마지막 문장.'));
     resultSocket.receive({ type: 'conversation.ended', data: {} });
     await stopped;
-    expect(timeline.slice(3)).toEqual(['result close']);
+    expect(timeline.slice(4)).toEqual(['result close']);
     expect(session.getSnapshot()).toMatchObject({
       phase: 'ended',
       error: null,
@@ -1209,10 +1210,10 @@ describe('Audio SDK requirement', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     expect(session.getSnapshot().audioSdkReady).toBe(false);
     await session.start({ sourceLanguage: 'ko-KR', targetLanguage: 'en-US', clientVad: true });
-    expect(prepare).toHaveBeenCalledWith(false);
-    expect(session.getSnapshot()).toMatchObject({ phase: 'recording', audioSdkReady: true, vad: { enabled: false, mode: 'disabled' } });
+    expect(prepare).toHaveBeenCalledWith(true);
+    expect(session.getSnapshot()).toMatchObject({ phase: 'recording', audioSdkReady: true, vad: { enabled: true, mode: 'silero' } });
     const settingsCall = fetchSpy.mock.calls.find(([url]) => String(url).endsWith('/settings'));
-    expect(JSON.parse(String(settingsCall?.[1]?.body)).transcription.client_vad).toBe(false);
+    expect(JSON.parse(String(settingsCall?.[1]?.body)).transcription.client_vad).toBe(true);
     await session.stop();
     expect(session.getSnapshot().audioSdkReady).toBe(false);
   });

@@ -24,12 +24,11 @@ export function TranslationExample() {
   const realtime = useRealtimeTranslation();
   const [sourceLanguage, setSourceLanguage] = useState('ko-KR');
   const [targetLanguage, setTargetLanguage] = useState('en-US');
-  const [vadSelected, setVadSelected] = useState(false);
+  const [clientVad, setClientVad] = useState(true);
   const [downloading, setDownloading] = useState(false);
   const [downloadMessage, setDownloadMessage] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const audioSdkEnabled = realtimeSpeechConfig.audioSdkEnabled !== false;
-  const clientVad = vadSelected && !audioSdkEnabled;
   const apiServerConfigured = realtimeSpeechConfig.apiServerConfigured;
   const active = ['preparing-audio', 'creating', 'configuring', 'connecting', 'recording', 'paused', 'reconnecting', 'stopping'].includes(realtime.phase);
   const busy = ['preparing-audio', 'creating', 'configuring', 'connecting', 'stopping'].includes(realtime.phase);
@@ -59,7 +58,7 @@ export function TranslationExample() {
             {LANGUAGES.map(([code, label]) => <option value={code} key={code}>{label}</option>)}
           </select>
         </label>
-        <VADToggle enabled={clientVad} disabled={active} audioSdkEnabled={audioSdkEnabled} onChange={setVadSelected} />
+        <VADToggle enabled={clientVad} disabled={active} onChange={setClientVad} />
         <DenoiseToggle snapshot={realtime.denoise} disabled={busy || realtime.phase === 'reconnecting'} audioSdkEnabled={audioSdkEnabled}
           onChange={(enabled) => void realtime.setDenoiseEnabled(enabled)} />
         <label>
@@ -96,7 +95,7 @@ export function TranslationExample() {
       <p className="phase">Status: {realtime.phase}</p>
       <p className="phase">Audio SDK: {audioSdkEnabled ? '사용 중' : '사용하지 않음'}</p>
       <DenoiseStatus snapshot={realtime.denoise} audioSdkEnabled={audioSdkEnabled} />
-      <VADStatus snapshot={realtime.vad} audioSdkEnabled={audioSdkEnabled} />
+      <VADStatus snapshot={realtime.vad} />
       {realtime.error && <p className="error" role="alert">{realtime.error}</p>}
       <TranslationPanels rows={realtime.rows} targetLanguage={targetLanguage} />
     </main>

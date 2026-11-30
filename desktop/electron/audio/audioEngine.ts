@@ -20,13 +20,14 @@ const AUDIO_CAPTURE_CONFIG: AudioCaptureConfig = {
   // Same default as the Tellus desktop app. The engine DSP chain still runs.
   denoiseEnabled: false,
   ...DENOISE_SETTINGS,
-  vadEnabled: false,
+  // Preloads the Silero model. Each session turns the gate on or off with setVadEnabled().
+  vadEnabled: true,
   processing: { sampleRate: 16_000, chunkDurationMs: 20 },
   transport: { codec: 'opus', bitrateBps: 64_000 },
 };
 
 /**
- * Prepares native models for each new capture with client VAD disabled. The SDK is imported lazily so a missing
+ * Prepares native models (denoise, Silero VAD) for each new capture. The SDK is imported lazily so a missing
  * native binary surfaces as a session error instead of crashing the main process at startup.
  */
 export function initializeAudioEngine(denoiseEnabled = false): Promise<AudioEngine> {

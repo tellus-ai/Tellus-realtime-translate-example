@@ -59,18 +59,26 @@ describe('browser SDK denoise', () => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('required browser Audio SDK', () => {
-  it('uses SDK capture with VAD disabled and no Silero model even when requested', async () => {
+  it('loads the VAD model and enables SDK VAD only when client VAD is requested', async () => {
     const microphone = new BrowserMicrophone();
     expect(microphone.audioSdkReady).toBe(false);
     await microphone.prepare(true);
-    expect(sdk.init).toHaveBeenCalledWith(
+    expect(sdk.init).toHaveBeenLastCalledWith(
+      expect.objectContaining({ vadEnabled: true }),
+      expect.objectContaining({ encryptedModels: [
+        'https://example.test/tellus-audio/models/denoise.temc',
+        'https://example.test/tellus-audio/models/vad.temc',
+      ] }),
+    );
+    expect(microphone.audioSdkReady).toBe(true);
+    await microphone.prepare(false);
+    expect(sdk.init).toHaveBeenLastCalledWith(
       expect.objectContaining({ vadEnabled: false }),
       expect.objectContaining({ encryptedModels: ['https://example.test/tellus-audio/models/denoise.temc'] }),
     );
-    expect(microphone.audioSdkReady).toBe(true);
     await microphone.stop();
     expect(microphone.audioSdkReady).toBe(false);
-    expect(sdk.engine.dispose).toHaveBeenCalledOnce();
+    expect(sdk.engine.dispose).toHaveBeenCalledTimes(2);
   });
 
   it('reports initialization failure without enabling SDK capture', async () => {

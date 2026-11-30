@@ -26,12 +26,11 @@ export function TranslationExample() {
   const realtime = useRealtimeTranslation();
   const [sourceLanguage, setSourceLanguage] = useState('ko-KR');
   const [targetLanguage, setTargetLanguage] = useState('en-US');
-  const [vadSelected, setVadSelected] = useState(false);
+  const [clientVad, setClientVad] = useState(true);
   const [downloading, setDownloading] = useState(false);
   const [downloadMessage, setDownloadMessage] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const audioSdkEnabled = realtimeSpeechConfig.audioSdkEnabled !== false;
-  const clientVad = vadSelected && !audioSdkEnabled;
   const apiKeyConfigured = realtimeSpeechConfig.apiKeyConfigured;
   const active = ['creating', 'configuring', 'connecting', 'recording', 'paused', 'reconnecting', 'stopping'].includes(realtime.phase);
   const busy = ['creating', 'configuring', 'connecting', 'stopping'].includes(realtime.phase);
@@ -57,7 +56,7 @@ export function TranslationExample() {
         <LanguageButtons label="Source Language" selected={sourceLanguage} disabled={active} onChange={setSourceLanguage} />
         <LanguageButtons label="Target Language" selected={targetLanguage} disabled={active} onChange={setTargetLanguage} />
 
-        <VADToggle enabled={clientVad} disabled={active} audioSdkEnabled={audioSdkEnabled} onChange={setVadSelected} />
+        <VADToggle enabled={clientVad} disabled={active} onChange={setClientVad} />
         <DenoiseToggle snapshot={realtime.denoise} disabled={busy || realtime.phase === 'reconnecting'} audioSdkEnabled={audioSdkEnabled}
           onChange={(enabled) => void realtime.setDenoiseEnabled(enabled)} />
 
@@ -81,7 +80,7 @@ export function TranslationExample() {
         <Text style={styles.phase}>Status: {realtime.phase}</Text>
         <Text style={styles.phase}>Audio SDK: {audioSdkEnabled ? '사용 중' : '사용하지 않음'}</Text>
         <DenoiseStatus snapshot={realtime.denoise} audioSdkEnabled={audioSdkEnabled} />
-        <VADStatus snapshot={realtime.vad} audioSdkEnabled={audioSdkEnabled} />
+        <VADStatus snapshot={realtime.vad} />
         {realtime.error ? <Text style={styles.error}>{realtime.error}</Text> : null}
         <TranslationList rows={realtime.rows} targetLanguage={targetLanguage} />
       </ScrollView>

@@ -26,7 +26,7 @@ try {
   await requestJson(`/v1/conversations/${encodeURIComponent(conversationId)}/settings`, {
     body: {
       languages: ['ko-KR', 'en-US'],
-      transcription: { client_vad: false },
+      transcription: { client_vad: true },
     },
   });
 
@@ -169,8 +169,9 @@ function audioStatus(state, sample, sequence) {
     status_seq: sequence,
     boundary_sample: sample,
     mic: { state },
+    // Client VAD is on, as in the app. Silence never opens the gate, so no gate event is sent.
     vad: {
-      enabled: false,
+      enabled: true,
     },
   };
 }

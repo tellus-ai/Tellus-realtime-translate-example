@@ -80,15 +80,18 @@ describe('mobile engine approval', () => {
 });
 
 describe('required mobile Audio SDK', () => {
-  it('uses SDK capture with VAD disabled even when requested and clears usage on stop', async () => {
+  it('uses SDK capture with the requested client VAD and clears usage on stop', async () => {
     const microphone = new NativeMicrophone();
     expect(microphone.audioSdkReady).toBe(false);
     await microphone.prepare(true);
-    expect(init).toHaveBeenCalledWith(expect.objectContaining({ vadEnabled: false, denoiseMode: 'close_talk' }));
+    expect(init).toHaveBeenLastCalledWith(expect.objectContaining({ vadEnabled: true, denoiseMode: 'close_talk' }));
+    await microphone.prepare(false);
+    expect(init).toHaveBeenLastCalledWith(expect.objectContaining({ vadEnabled: false, denoiseMode: 'close_talk' }));
     expect(microphone.audioSdkReady).toBe(true);
     await microphone.stop();
     expect(microphone.audioSdkReady).toBe(false);
-    expect(capture.dispose).toHaveBeenCalledTimes(1);
+    // The second prepare disposed the first capture; stop disposed the second.
+    expect(capture.dispose).toHaveBeenCalledTimes(2);
   });
 
   it('reports initialization failure without enabling SDK capture', async () => {

@@ -50,7 +50,7 @@ async function start(t, overrides = {}) {
 
 test('forwards the four Conversation calls with the API key and returns what Tellus answered', async t => {
   const { tellus, post } = await start(t);
-  const settings = JSON.stringify({ languages: ['ko-KR', 'en-US'], transcription: { client_vad: false } });
+  const settings = JSON.stringify({ languages: ['ko-KR', 'en-US'], transcription: { client_vad: true } });
   const token = JSON.stringify({ session_kind: 'conversation', session_id: 'c-1' });
   const answers = {
     '/v1/conversations': { status: 201, body: '{"statusCode":"201","message":["ok"],"data":{"conversation_id":"c-1"}}' },

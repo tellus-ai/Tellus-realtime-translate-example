@@ -80,7 +80,7 @@ The main process owns the whole session; the renderer only draws it.
 | Main | Audio engine capture, REST calls to the example API server, the Result and Audio WebSockets (`ws`) with the access token, reconnects, transcript state |
 | Renderer | Language and VAD selection, Audio SDK status, Start/Pause/Resume/Stop, rendering the session snapshot pushed over IPC |
 
-- **Audio SDK.** `AudioEngine.init()` runs at app start with client VAD disabled. Each session requires
+- **Audio SDK.** `AudioEngine.init()` runs at app start and preloads the Silero VAD model. Each session requires
   SDK capture with 16 kHz, 20 ms Opus frames at 64 kbps. The UI shows **Audio SDK: 사용 중 / 사용하지 않음**
   from the configured audio processing mode, independently of capture readiness. Missing or failed SDK initialization is a session error before a
   Conversation is created. Denoise defaults to off, matching the Tellus desktop app default. When it is
@@ -108,13 +108,16 @@ The main process owns the whole session; the renderer only draws it.
   The example API server holds it and gets an access token for each Conversation; see
   [API key and access tokens](#api-key-and-access-tokens). While a socket is open the server rechecks the
   key behind its token and closes the socket with `4401` once the key is revoked, expired, or changes scope.
-- **Client VAD.** The SDK gate stays off (`vadEnabled: false`, `setVadEnabled(false)`) and interpretation
-  settings always use `client_vad: false`, even if a caller requests client VAD. Pause, resume, and
-  reconnect preserve this setting; `audio.status` reports `vad.enabled: false` without gate events.
-  SDK mode is enabled by default, so the VAD toggle is OFF and disabled from app launch, including after
-  Stop or a session error. Set `TELLUS_AUDIO_SDK_ENABLED=false` in `.env` to disable SDK mode and allow
-  VAD selection. SDK-disabled sessions still fail to start. `audioSdkReady` tracks capture readiness
-  separately and never unlocks the VAD toggle.
+- **Client VAD.** On by default: the **Voice Activity Detection** toggle starts checked, and the session
+  uses the SDK's Silero gate (`vadEnabled: true`, `setVadEnabled(true)`) and saves `client_vad: true` in
+  the interpretation settings. Uncheck it before Start to use server VAD (`client_vad: false`, gate off);
+  the toggle is locked while a session is active. Client VAD is the default because a stream that starts
+  with exact-zero PCM can make the speech service attach the first word of the next sentence to the
+  previous final. The engine marks gate transitions on audio chunks (`gateEvent`). The session sends the
+  matching `audio.status` (`vad: { enabled: true, event }`) before the frame it applies to, with
+  `boundary_sample` counted from the start of the current Audio WebSocket; chunks without audio data are
+  not sent. A boundary that is open when the session pauses or stops is closed first, and speech that is
+  still in progress after a resume or reconnect re-opens it (the gate starts closed on each new socket).
 - **No Origin header.** WebSockets and REST requests come from the main process, like other native
   clients, so the renderer origin (`tellus-translate://app`) never reaches the server and does not need to
   be on its allowlist. The WebSockets are opened with the `ws` package, which sends no Origin header
@@ -182,7 +185,7 @@ The session follows
 | Any other close code, including `1006`, `1011`, and `1013` | Reopens the socket after 1, 2, 5, 10, then every 30 seconds, or after `retry_after_ms` when that is longer. A socket that closes while a reconnect is already waiting is reopened by that reconnect. |
 | A socket closes, or is not usable in time, while starting (until both sockets are open and the engine is authorized, that is, before the status is `recording`) | The start fails. Nothing is reconnected. Each socket has 10 seconds to open. Neither sends a ready message: Result is usable once it is open, and the engine authorization on `/v1/audio` then has its own 10 seconds. |
 | Only the Result WebSocket closed | Capture, the engine authorization, and `/v1/audio` continue. Only Result is reopened. |
-| `/v1/audio` closed | Disposes the engine authorization, which stops native capture, and shows `reconnecting`. The new socket is authorized first; then capture starts again and the sample cursor restarts at 0. The example sends an `audio.status` when the socket is authorized, which the server may ignore because no audio has arrived yet; Client VAD stays disabled while audio frames continue. A session that was paused stays paused. |
+| `/v1/audio` closed | Disposes the engine authorization, which stops native capture, and shows `reconnecting`. The new socket is authorized first; then capture starts again and the sample cursor restarts at 0. The example sends an `audio.status` when the socket is authorized, which the server may ignore because no audio has arrived yet; VAD gate events follow with the audio frames. A session that was paused stays paused. |
 | Both sockets closed | Opens Result first and `/v1/audio` once Result is open. |
 | A reconnect attempt is not usable in time, or closes again | Moves to the next backoff step. The steps start over after both sockets stayed open for 30 seconds. |
 | Result reconnected | Opens it with `after_order_seq`, the last `order_seq` up to which every row has its final transcript and translation. The server first sends the finals stored after it and then live results, so finals missed while the socket was closed are filled in. The same final arriving twice replaces the same row. Previews from the gap are not sent again. |

@@ -31,12 +31,16 @@ changed in the browser UI. Restart the development server after changing environ
 
 The UI shows **Audio SDK: 사용 중 / 사용하지 않음** from the configured audio processing mode, independently of capture readiness. Start requires a
 successfully initialized audio-sdk capture; missing or failed SDK initialization is a session error before
-a Conversation is created. Client VAD is disabled in both the SDK and interpretation settings
-(`vadEnabled: false`, `client_vad: false`), and the browser does not load the Silero model. SDK mode is enabled
-by default, so the VAD toggle is OFF and disabled before Start and after Stop or a session error. Set
-`VITE_TELLUS_AUDIO_SDK_ENABLED=false` in `.env` to disable SDK mode and allow VAD selection.
-SDK-disabled sessions still fail to start. `audioSdkReady` tracks capture readiness separately and never
-unlocks the VAD toggle.
+a Conversation is created. Set `VITE_TELLUS_AUDIO_SDK_ENABLED=false` in `.env` to see that error; SDK-disabled
+sessions always fail to start.
+
+Client VAD is on by default. The SDK runs VAD on the microphone (`vadEnabled: true`, loading `models/vad.temc`), the
+interpretation settings save `client_vad: true`, and each SDK gate change is sent as an `audio.status` with
+`vad.event` (`speech_gate_opened` / `speech_gate_closed`) before that chunk's audio. An open gate is closed with
+`speech_gate_closed` before Pause and Stop. Client VAD avoids a speech-service behavior where a stream that starts
+with exact-zero samples can attach the next sentence's first word to the previous final. Turn the
+**Voice Activity Detection** toggle off before Start to send every frame and let the server detect speech; the toggle
+is locked while a session is active.
 
 ## 엔진과 환경
 
@@ -120,7 +124,7 @@ The session follows
 | Any other close code, including `1006`, `1011`, and `1013` | Reopens the socket after 1, 2, 5, 10, then every 30 seconds, or after `retry_after_ms` when that is longer. A socket that closes while a reconnect is already waiting is reopened by that reconnect. |
 | A socket closes, or is not usable within 10 seconds, while starting (until both sockets are open and the microphone has started, that is, before the status is `recording`) | The start fails. Nothing is reconnected. |
 | Only the Result WebSocket closed | Recording and `/v1/audio` continue. Only Result is reopened. |
-| `/v1/audio` closed | Pauses the microphone and shows `reconnecting`. On the new socket a fresh native permit is required before capture resumes, and the wire sample cursor restarts at 0. The example sends an `audio.status` when authorization completes, which the server may ignore because no audio has arrived yet; Client VAD stays disabled while audio frames continue. A session that was paused stays paused. |
+| `/v1/audio` closed | Pauses the microphone and shows `reconnecting`. On the new socket a fresh native permit is required before capture resumes, and the wire sample cursor restarts at 0. The example sends an `audio.status` when authorization completes, which the server may ignore because no audio has arrived yet; with client VAD the gate starts closed on the new socket and the next speech sends `speech_gate_opened` again. A session that was paused stays paused. |
 | Both sockets closed | Opens Result first and `/v1/audio` once Result is open. Neither socket sends a ready message. |
 | The access token is about to expire when a reconnect starts | Issues a new one first. `404` or `410` from that request shows the Conversation as `ended`; `503` or no response moves to the next backoff step; any other status stops with the server message. |
 | A reconnect attempt is not usable within 10 seconds, or closes again | Moves to the next backoff step. The steps start over after both sockets stayed open for 30 seconds. |

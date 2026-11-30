@@ -106,7 +106,7 @@ function startApp(): void {
   if (config.audioSdkEnabled) initializeAudioEngine().then(
     (engine) => {
       const status = engine.getStatus();
-      console.log(`[audio-sdk] Ready: ${status.processingSampleRate} Hz, client VAD disabled`);
+      console.log(`[audio-sdk] Ready: ${status.processingSampleRate} Hz, Silero VAD ${status.vad.ready ? 'loaded' : 'not loaded'}`);
     },
     (error: unknown) => console.error('[audio-engine] Initialization failed:', error),
   );

@@ -52,7 +52,7 @@ export class NativeMicrophone implements MicrophoneRecorder {
     return this.denoise;
   }
 
-  async prepare(_clientVad: boolean): Promise<void> {
+  async prepare(clientVad: boolean): Promise<void> {
     await this.stop();
     const generation = ++this.generation;
     try {
@@ -61,7 +61,7 @@ export class NativeMicrophone implements MicrophoneRecorder {
       const engine = await AudioEngine.init({
         micEnabled: true, processing: { sampleRate: 16000, chunkDurationMs: 20 },
         transport: { codec: 'opus', bitrateBps: 64000 },
-        denoiseEnabled: this.denoise, vadEnabled: false, ...DENOISE_SETTINGS,
+        denoiseEnabled: this.denoise, vadEnabled: clientVad, ...DENOISE_SETTINGS,
         echoCancellationEnabled: true, micAgc2Enabled: false,
       });
       if (generation !== this.generation) return;
