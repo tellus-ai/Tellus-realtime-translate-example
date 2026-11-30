@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const npmCli = process.env.npm_execpath || fileURLToPath(new URL('../lib/node_modules/npm/bin/npm-cli.js', `file://${process.execPath}`));
-const revision = 'ef1e14f5a61e977ff55d8fdf5a30a6b1bab4f709';
+const revision = '6484df074e767858918ab721d838fc14d9a13c0d';
 
 function fixture(t, platform) {
   const directory = mkdtempSync(join(tmpdir(), `tellus-${platform}-sdk-setup-`));
@@ -37,30 +37,21 @@ writeFileSync('${sdkPath}/dist/installer/check-binary-cli.js', "if (!require('no
   const fixtureRevision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: source, encoding: 'utf8' }).trim();
   cpSync(join(repository, platform, 'scripts'), join(app, 'scripts'), { recursive: true });
   writeFileSync(join(app, 'scripts/audio-sdk-release.json'), JSON.stringify({ sdkVersion: '0.3.15', sdkRevision: fixtureRevision }));
-  // The npm examples install the SDK package from .sdk into node_modules. The Flutter example uses
-  // .sdk/platforms/flutter in place (a path dependency in pubspec.yaml) and ends with
-  // `flutter pub get`, for which a stand-in is put on PATH.
-  const flutter = platform === 'flutter';
-  const sdkRoot = flutter ? join(app, '.sdk', sdkPath) : join(app, 'node_modules', sdkPackage);
-  const linked = flutter ? join(app, 'pub-get-ran') : join(app, 'node_modules');
-  if (flutter) {
-    writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'example-fixture', version: '1.0.0', scripts: { setup: 'node scripts/setup.mjs' } }));
-    mkdirSync(join(directory, 'bin'));
-    writeFileSync(join(directory, 'bin/flutter'), '#!/bin/sh\necho "$*" > pub-get-ran\n', { mode: 0o755 });
-  } else {
-    const productionManifest = JSON.parse(readFileSync(join(repository, platform, 'package.json'), 'utf8'));
-    const dependency = productionManifest.dependencies[sdkPackage];
-    const manifest = { name: 'example-fixture', version: '1.0.0', type: 'module', scripts: { setup: 'node scripts/setup.mjs', 'prepare:engine': 'node scripts/prepare-engine-assets.mjs' }, dependencies: { [sdkPackage]: dependency } };
-    writeFileSync(join(app, 'package.json'), JSON.stringify(manifest));
-    writeFileSync(join(app, 'package-lock.json'), JSON.stringify({ name: manifest.name, version: manifest.version, lockfileVersion: 3, packages: { '': manifest, [`node_modules/${sdkPackage}`]: { version: '0.3.15', resolved: dependency, hasInstallScript: true } } }));
-    writeFileSync(join(app, '.npmrc'), 'install-links=true\n');
-    writeFileSync(join(app, 'scripts/prepare-engine-assets.mjs'), `import { existsSync, writeFileSync } from 'node:fs';
+  // The npm examples install the SDK package from .sdk into node_modules. The Flutter example gets its
+  // plugin with `flutter pub get` instead (flutter/scripts/setup.test.mjs covers its setup).
+  const sdkRoot = join(app, 'node_modules', sdkPackage);
+  const linked = join(app, 'node_modules');
+  const productionManifest = JSON.parse(readFileSync(join(repository, platform, 'package.json'), 'utf8'));
+  const dependency = productionManifest.dependencies[sdkPackage];
+  const manifest = { name: 'example-fixture', version: '1.0.0', type: 'module', scripts: { setup: 'node scripts/setup.mjs', 'prepare:engine': 'node scripts/prepare-engine-assets.mjs' }, dependencies: { [sdkPackage]: dependency } };
+  writeFileSync(join(app, 'package.json'), JSON.stringify(manifest));
+  writeFileSync(join(app, 'package-lock.json'), JSON.stringify({ name: manifest.name, version: manifest.version, lockfileVersion: 3, packages: { '': manifest, [`node_modules/${sdkPackage}`]: { version: '0.3.15', resolved: dependency, hasInstallScript: true } } }));
+  writeFileSync(join(app, '.npmrc'), 'install-links=true\n');
+  writeFileSync(join(app, 'scripts/prepare-engine-assets.mjs'), `import { existsSync, writeFileSync } from 'node:fs';
 if (!existsSync('node_modules/${sdkPackage}/engine-ready')) process.exit(9);
 writeFileSync('web-assets-ready', 'copied');`);
-  }
   const env = {
     ...gitEnv,
-    PATH: join(directory, 'bin') + delimiter + process.env.PATH,
     TELLUS_AUDIO_ENGINE_TOKEN: 'fixture-installation-token',
     TELLUS_AUDIO_DOWNLOAD_BASE_URL: 'https://fixture.invalid',
     npm_execpath: npmCli,
@@ -77,7 +68,7 @@ writeFileSync('web-assets-ready', 'copied');`);
   return { app, env, sdkRoot, linked, run: (overrides = {}) => spawnSync(process.execPath, [npmCli, 'run', 'setup'], { cwd: app, env: { ...env, ...overrides }, encoding: 'utf8' }) };
 }
 
-for (const platform of ['web', 'mobile', 'desktop', 'flutter']) {
+for (const platform of ['web', 'mobile', 'desktop']) {
   test(`${platform}: setup installs from a fresh standalone checkout without a sibling SDK`, t => {
     const { app, sdkRoot, linked, run } = fixture(t, platform);
     const result = run();
@@ -86,7 +77,6 @@ for (const platform of ['web', 'mobile', 'desktop', 'flutter']) {
     assert.equal(installed.version, '0.3.15');
     assert.ok(existsSync(join(sdkRoot, 'engine-ready')));
     if (platform === 'web') assert.ok(existsSync(join(app, 'web-assets-ready')));
-    if (platform === 'flutter') assert.equal(readFileSync(linked, 'utf8'), 'pub get\n');
     assert.doesNotMatch(result.stdout + result.stderr, /fixture-installation-token/);
     assert.equal(run().status, 0, 'setup can reuse its own pinned SDK checkout');
   });
@@ -108,11 +98,20 @@ for (const platform of ['web', 'mobile', 'desktop', 'flutter']) {
   });
 }
 
-test('flutter: the plugin is the project-local package of the pinned SDK checkout', () => {
-  assert.match(readFileSync(join(repository, 'flutter/pubspec.yaml'), 'utf8'), /^\s+tellus_audio_sdk:\s*\n\s+path: \.sdk\/platforms\/flutter\s*$/m);
-  const { sdkVersion, sdkRevision } = JSON.parse(readFileSync(join(repository, 'flutter/scripts/audio-sdk-release.json'), 'utf8'));
-  assert.match(sdkVersion, /^\d+\.\d+\.\d+$/);
-  assert.match(sdkRevision, /^[0-9a-f]{40}$/);
+test('flutter: the plugin is a git dependency on the public SDK, and pubspec.lock matches its ref', () => {
+  const pubspec = readFileSync(join(repository, 'flutter/pubspec.yaml'), 'utf8');
+  const dependency = pubspec.match(/^  tellus_audio_sdk:\n    git:\n      url: (\S+)\n      ref: (\S+)\n      path: (\S+)\n/m);
+  assert.ok(dependency, 'pubspec.yaml declares tellus_audio_sdk as a git dependency with url, ref and path');
+  const [, url, ref, path] = dependency;
+  assert.equal(url, 'https://github.com/tellus-ai/tellus-audio-sdk');
+  assert.equal(path, 'platforms/flutter');
+  // A release tag, or a full commit before the tag exists.
+  assert.match(ref, /^(v\d+\.\d+\.\d+|[0-9a-f]{40})$/);
+  const lock = readFileSync(join(repository, 'flutter/pubspec.lock'), 'utf8');
+  const locked = lock.match(/^  tellus_audio_sdk:\n    dependency: "direct main"\n    description:\n      path: "([^"]+)"\n      ref: "([^"]+)"\n      resolved-ref: "([0-9a-f]{40})"\n      url: "([^"]+)"\n    source: git\n/m);
+  assert.ok(locked, 'pubspec.lock resolves tellus_audio_sdk from git. Run flutter pub get after changing the ref.');
+  assert.deepEqual({ path: locked[1], ref: locked[2], url: locked[4] }, { path, ref, url });
+  if (/^[0-9a-f]{40}$/.test(ref)) assert.equal(locked[3], ref);
 });
 
 for (const platform of ['web', 'mobile', 'desktop']) {

@@ -28,20 +28,39 @@ Choose a mode on the first screen. Leaving a mode screen ends the session in pro
 
 ## What setup does
 
+`tellus_audio_sdk` is a git dependency in `pubspec.yaml`: the plugin comes from `platforms/flutter` of the public SDK repository, at the tag or commit in `ref`. No SDK checkout or Node build is needed for it.
+
+```yaml
+tellus_audio_sdk:
+  git:
+    url: https://github.com/tellus-ai/tellus-audio-sdk
+    ref: <tag or commit>
+    path: platforms/flutter
+```
+
 `npm run setup` checks `TELLUS_AUDIO_ENGINE_TOKEN` first; without an install token it stops without downloading anything. `API_KEY` is the key that the development server uses at runtime, so it does not replace the install token. Setup then runs these steps in order, and stops at the first step that fails.
 
-1. Downloads the tag pinned in `scripts/audio-sdk-release.json` from the public SDK repository into `.sdk/` (an existing download is reused) and checks that it matches the pinned commit.
-2. Runs `npm ci --ignore-scripts` and `npm run build` in `.sdk/`.
-3. Installs the native engines for iOS and Android with `.sdk/platforms/flutter/dist/installer/install-binary-cli.js`, and checks the result with `check-binary-cli.js`.
-4. Runs `flutter pub get`. `tellus_audio_sdk` in `pubspec.yaml` is a path dependency on `.sdk/platforms/flutter`.
+1. `flutter pub get` fetches the plugin at the pinned `ref`.
+2. `dart run tellus_audio_sdk:install` downloads the native engines for iOS and Android into the plugin's folder in the pub cache (`ios/vendor/ios` and `android/vendor/android`).
+3. `dart run tellus_audio_sdk:check` checks the installed engines.
 
-To install the engine for one platform only, set `TELLUS_AUDIO_ENGINE_PLATFORM=ios` or `android`. Set the install server with `TELLUS_AUDIO_DOWNLOAD_BASE_URL`; without it, setup uses `REALTIME_SPEECH_HTTP_URL`, then `https://public.speech.tellus.ai.kr`.
+Setup passes `TELLUS_AUDIO_ENGINE_TOKEN` and `TELLUS_AUDIO_DOWNLOAD_BASE_URL` to the installer from `.env` or the environment. To install the engine for one platform only, set `TELLUS_AUDIO_ENGINE_PLATFORM=ios` or `android`; setup passes it to the installer as `--platform`. Without `TELLUS_AUDIO_DOWNLOAD_BASE_URL`, setup uses `REALTIME_SPEECH_HTTP_URL`, then `https://public.speech.tellus.ai.kr`.
 
-`.sdk/` is a local build cache that setup manages, and is excluded from Git. If it holds another SDK version, delete it and run `npm run setup` again.
+You can also run the same commands yourself, without npm:
+
+```sh
+flutter pub get
+dart run tellus_audio_sdk:install --env-file .env   # add --platform ios or --platform android for one platform
+dart run tellus_audio_sdk:check
+```
+
+`dart run tellus_audio_sdk:install --from <directory>` installs from a folder that holds the engine release archives and their `.sha256` files (for example `tellus-audio-engine-v0.4.15-ios.tar.gz` and `tellus-audio-engine-v0.4.15-ios.tar.gz.sha256`), with the same checks and no download. A new pub cache folder (another `ref`, or `dart pub cache repair`) has no engine, so run setup again after either.
+
+To change the SDK version, change `ref` in `pubspec.yaml` and run `flutter pub get`, which updates `pubspec.lock`, then run `npm run setup` again. `node --test tests/setup-sdk.test.mjs` from the repository root checks that `pubspec.lock` matches `ref`.
 
 ## Requirements
 
-- Flutter 3.50 or later, Node.js 24, Git
+- Flutter 3.50 or later, Node.js 24 (for setup and the development server), Git (for the git dependency)
 - iOS: Xcode and CocoaPods. The minimum is iOS 15.1, and the simulator runs only on Apple Silicon Macs.
 - Android: the Android SDK and NDK. `minSdk` is 24, and the supported ABIs are `arm64-v8a` and `x86_64`.
 
@@ -136,7 +155,7 @@ After setup, check on a running simulator, emulator, or device that the native S
 flutter test integration_test/sdk_smoke_test.dart -d <device>
 ```
 
-CI (`.github/workflows/examples.yml`) runs without secrets on every PR: the install regression test, `flutter analyze`, `flutter test`, `npm run test:scripts`, and a check that the API key does not end up in `.dart-defines.json`. CI does not install the engine or run the integration test above, so run them locally.
+CI (`.github/workflows/examples.yml`) runs without secrets on every PR: the install regression test, `flutter pub get` from the pinned `ref`, `flutter analyze`, `flutter test`, `npm run test:scripts`, and a check that the API key does not end up in `.dart-defines.json`. CI does not install the engine or run the integration test above, so run them locally.
 
 ## Downloading captured audio
 

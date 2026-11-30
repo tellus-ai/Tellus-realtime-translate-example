@@ -47,8 +47,7 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# Tellus example: the pinned SDK checkout, local settings, and the values passed to the app.
-/.sdk
+# Tellus example: local settings and the values passed to the app.
 .env
 .dart-defines.json
 node_modules/
