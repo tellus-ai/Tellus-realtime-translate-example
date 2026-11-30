@@ -364,7 +364,7 @@ Request:
 | --- | --- | --- |
 | `languages` | yes | Two or three different BCP 47 languages, or one language plus `"auto"`. Each utterance is translated into the other languages. |
 | `text_to_speech_enabled` | no | Generate speech for final translations (`tts.completed`). Defaults to `false`. |
-| `transcription.client_vad` | no | When `true`, the server uses `audio.status.vad.event` as the speech boundary control signal: `speech_gate_opened` re-arms the boundary and `speech_gate_closed` requests utterance finalization. When `false` (default), server-side VAD is the boundary source. |
+| `transcription.client_vad` | no | When `true`, the server uses `audio.status.vad.event` as the speech boundary control signal: `speech_gate_opened` re-arms the boundary and `speech_gate_closed` requests utterance finalization. When `false` (default), the speech recognizer's own endpointing is the boundary source. |
 | `transcription.audio_format` | no | `opus` (default) or `pcm_s16le`. Stored only; the `/v1/audio` query selects the decoding format. |
 | `transcription.sample_rate` | no | `16000`. |
 | `transcription.num_channels` | no | `1`. |

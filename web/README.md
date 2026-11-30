@@ -39,7 +39,7 @@ interpretation settings save `client_vad: true`, and each SDK gate change is sen
 `vad.event` (`speech_gate_opened` / `speech_gate_closed`) before that chunk's audio. An open gate is closed with
 `speech_gate_closed` before Pause and Stop. Client VAD avoids a speech-service behavior where a stream that starts
 with exact-zero samples can attach the next sentence's first word to the previous final. Turn the
-**Voice Activity Detection** toggle off before Start to send every frame and let the server detect speech; the toggle
+**Voice Activity Detection** toggle off before Start to send every frame and leave the speech boundaries to the speech recognizer's own endpointing; the toggle
 is locked while a session is active.
 
 ## Engine and Environment

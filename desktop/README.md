@@ -110,7 +110,7 @@ The main process owns the whole session; the renderer only draws it.
   key behind its token and closes the socket with `4401` once the key is revoked, expired, or changes scope.
 - **Client VAD.** On by default: the **Voice Activity Detection** toggle starts checked, and the session
   uses the SDK's Silero gate (`vadEnabled: true`, `setVadEnabled(true)`) and saves `client_vad: true` in
-  the interpretation settings. Uncheck it before Start to use server VAD (`client_vad: false`, gate off);
+  the interpretation settings. Uncheck it before Start to use the speech recognizer's own endpointing (`client_vad: false`, gate off);
   the toggle is locked while a session is active. Client VAD is the default because a stream that starts
   with exact-zero PCM can make the speech service attach the first word of the next sentence to the
   previous final. The engine marks gate transitions on audio chunks (`gateEvent`). The session sends the

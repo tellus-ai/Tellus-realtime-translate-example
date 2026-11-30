@@ -96,7 +96,7 @@ A call from any other address gets `403` whatever the path, and the development 
 
 - Processing and transport: Opus, 16kHz mono, 20ms
 - Denoise: off by default; `TELLUS_DENOISE=true` in `.env` starts with it on. When it is on, it runs in `close_talk` mode: only sound close to the microphone passes, and far sound becomes silence. The **Noise Reduction (Denoise)** switch changes it before Start and while recording or paused, and **Audio SDK denoise** shows the applied state.
-- VAD: by default the Silero VAD of the SDK is on and the settings save `client_vad: true`. The `speech_gate_opened` and `speech_gate_closed` of an SDK chunk are sent as `vad.event` in an `audio.status` before that chunk's audio, and the server ends the utterance at `speech_gate_closed`. At Pause and Stop, an open gate is closed first and the close is sent. The end detection of the speech recognition vendor is not used: when the stream started with exact-zero silence, it could miss a sentence boundary and attach the first word of the next sentence to the previous final (denoise `close_talk` turns far sound into zeros). `TELLUS_CLIENT_VAD=false` in `.env` turns it off: the settings save `client_vad: false` and the SDK VAD is off too.
+- VAD: by default the Silero VAD of the SDK is on and the settings save `client_vad: true`. The `speech_gate_opened` and `speech_gate_closed` of an SDK chunk are sent as `vad.event` in an `audio.status` before that chunk's audio, and the server ends the utterance at `speech_gate_closed`. At Pause and Stop, an open gate is closed first and the close is sent. The speech recognizer's own endpointing is not used: when the stream started with exact-zero silence, it could miss a sentence boundary and attach the first word of the next sentence to the previous final (denoise `close_talk` turns far sound into zeros). `TELLUS_CLIENT_VAD=false` in `.env` turns it off: the settings save `client_vad: false` and the SDK VAD is off too.
 - Microphone restart: when iOS changes the audio hardware configuration (the sample rate, for example), the OS audio engine stops. The app then restarts the microphone once with the same approval; if the configuration changes again within a minute, or the restart fails, the session ends with an error. Any other capture error ends the session at once.
 
 Network close and reconnect handling follows the [shared API documentation](../README.md#api-contract).
@@ -116,7 +116,7 @@ The values in `.env` can also be set as environment variables; when both are set
 | `TELLUS_EXAMPLE_API_URL` | App | A server with the same routes, used instead of the development server |
 | `TELLUS_EXAMPLE_API_CLIENTS` | Development server | Device IP addresses, besides loopback, that may make the calls and save recordings (comma-separated) |
 | `TELLUS_DENOISE` | App | When `true`, the app starts with denoise on. |
-| `TELLUS_CLIENT_VAD` | App | Default `true`. When `false`, the app VAD is off and the end of an utterance is left to the end detection of the speech recognition vendor (`client_vad: false`). |
+| `TELLUS_CLIENT_VAD` | App | Default `true`. When `false`, the app VAD is off and the end of an utterance is left to the speech recognizer's own endpointing (`client_vad: false`). |
 | `TELLUS_AUDIO_DOWNLOAD_BASE_URL` | Setup | Server to download the engine from. Must be in the same environment as the install token. |
 | `TELLUS_AUDIO_ENGINE_TOKEN` | Setup | Install token issued in the Tellus API Console |
 
