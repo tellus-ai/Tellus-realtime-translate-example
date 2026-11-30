@@ -106,7 +106,7 @@ class _TranslationExampleState extends State<TranslationExample> {
     String? error;
     try {
       final path = await downloadRecording(_session.getRecording(), serverUrl: RealtimeSpeechConfig.exampleServerUrl);
-      message = '저장 완료: $path';
+      message = 'Saved: $path';
     } catch (cause) {
       error = errorText(cause);
     }
@@ -199,7 +199,7 @@ class _TranslationExampleState extends State<TranslationExample> {
                 ],
               ),
 
-              const StatusText('Stop 후 SDK 캡처 음성을 Mac의 ~/download 폴더에 Ogg(Opus) 파일로 저장합니다.'),
+              const StatusText('After Stop, Download Audio saves the audio that the SDK captured to ~/download on the Mac as an Ogg (Opus) file.'),
               if (_downloadMessage case final message?) StatusText(message),
               if (_downloadError case final message?) ErrorText(message),
 

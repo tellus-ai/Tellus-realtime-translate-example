@@ -40,14 +40,14 @@ class HomeScreen extends StatelessWidget {
               ),
               const SizedBox(height: 20),
               _ModeCard(
-                title: '대화 (Conversation)',
+                title: 'Conversation',
                 description: 'Two languages: each utterance with its translation.',
-                onTap: () => _open(context, '대화 (Conversation)', const TranslationExample()),
+                onTap: () => _open(context, 'Conversation', const TranslationExample()),
               ),
               _ModeCard(
-                title: '방송 자막 (Broadcast)',
+                title: 'Broadcast captions',
                 description: 'One speaker, captions in up to five languages.',
-                onTap: () => _open(context, '방송 자막 (Broadcast)', const BroadcastExample()),
+                onTap: () => _open(context, 'Broadcast captions', const BroadcastExample()),
               ),
             ],
           ),

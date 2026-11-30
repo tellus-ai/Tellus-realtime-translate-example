@@ -39,7 +39,7 @@ export function TranslationExample() {
     setDownloading(true);
     setDownloadMessage(null);
     setDownloadError(null);
-    try { setDownloadMessage(`저장 완료: ${await realtime.downloadAudio()}`); }
+    try { setDownloadMessage(`Saved: ${await realtime.downloadAudio()}`); }
     catch (error) { setDownloadError(error instanceof Error ? error.message : String(error)); }
     finally { setDownloading(false); }
   }
@@ -72,13 +72,13 @@ export function TranslationExample() {
           <ActionButton label={downloading ? 'Saving…' : 'Download Audio'} disabled={active || !realtime.recordingAvailable || downloading} onPress={() => void downloadAudio()} />
         </View>
 
-        <Text style={styles.phase}>Stop 후 SDK 캡처 음성을 Mac의 ~/download 폴더에 Ogg(Opus) 파일로 저장합니다.</Text>
+        <Text style={styles.phase}>After Stop, Download Audio saves the audio that the SDK captured to ~/download on the Mac as an Ogg (Opus) file.</Text>
         {downloadMessage ? <Text style={styles.phase} accessibilityLiveRegion="polite">{downloadMessage}</Text> : null}
         {downloadError ? <Text style={styles.error} accessibilityRole="alert">{downloadError}</Text> : null}
 
         <ConnectionStatus result={realtime.resultConnection} audio={realtime.audioConnection} />
         <Text style={styles.phase}>Status: {realtime.phase}</Text>
-        <Text style={styles.phase}>Audio SDK: {audioSdkEnabled ? '사용 중' : '사용하지 않음'}</Text>
+        <Text style={styles.phase}>Audio SDK: {audioSdkEnabled ? 'in use' : 'not in use'}</Text>
         <DenoiseStatus snapshot={realtime.denoise} audioSdkEnabled={audioSdkEnabled} />
         <VADStatus snapshot={realtime.vad} />
         {realtime.error ? <Text style={styles.error}>{realtime.error}</Text> : null}

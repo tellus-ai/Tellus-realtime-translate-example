@@ -33,7 +33,7 @@
 		<true/>
 	</dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>실시간 번역을 위해 마이크를 사용합니다.</string>
+	<string>Microphone access is required for realtime translation.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
