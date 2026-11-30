@@ -7,7 +7,7 @@ Standalone realtime translation examples that can be copied and used independent
 - [`flutter/`](./flutter/README.md): Flutter mobile example (iOS and Android)
 - [`desktop/`](./desktop/README.md): Electron desktop example using the Tellus native audio engine
 
-None of the apps depend on local Realtime Speech server code. All of them connect directly to the Tellus public speech server below. Issue `API_KEY` and `TELLUS_AUDIO_ENGINE_TOKEN` in the Tellus API Console (https://public.api.tellus.ai.kr/console).
+None of the apps depend on local Realtime Speech server code. All of them connect directly to the Tellus public speech server below. Issue `API_KEY` and `TELLUS_AUDIO_ENGINE_TOKEN` in the Tellus API Console (https://public.api.tellus.ai.kr/console/company/login); see [Get `API_KEY` and `TELLUS_AUDIO_ENGINE_TOKEN`](#get-api_key-and-tellus_audio_engine_token).
 
 - HTTP: `https://public.speech.tellus.ai.kr`
 - WebSocket: `wss://public.speech.tellus.ai.kr`
@@ -46,6 +46,113 @@ Setup downloads `v0.3.15` of the public SDK repository into `.sdk/` inside each 
 Run the install regression test from the repository root with `node --test tests/setup-sdk.test.mjs`. To verify the apps, use `npm run verify:pre-commit` for Web, Mobile, and Flutter, and `npm run typecheck && npm test && npm run build` for Desktop.
 
 CI is a single workflow, `.github/workflows/examples.yml`. It runs without secrets on every PR and on every push to `main` and `v2`. It runs the install regression test; the pinned SDK setup, type check, unit tests, and build of each of the web, mobile, and desktop examples; and the pinned SDK setup, `flutter analyze`, `flutter test`, and script tests of the Flutter example. With a sentinel key it also checks that the API key does not end up in any app (the web bundle, the Expo config, the desktop `dist/`, and the Flutter `.dart-defines.json`). Installing the engine needs an install token, so CI uses only the JavaScript packages of the SDK and the Dart package of the Flutter plugin. The checks that use the real engine (the simulator and emulator probes, the Flutter integration test, and the desktop engine smoke test) run locally with the commands in each example's README.
+
+## Get `API_KEY` and `TELLUS_AUDIO_ENGINE_TOKEN`
+
+Every example needs two credentials from the Tellus API Console. The console follows the language of your browser (Korean, English, or Thai; Korean by default). Switch it to **English** with the language selector at the top of the screen. The labels below are the ones on the English screen.
+
+| | `API_KEY` | `TELLUS_AUDIO_ENGINE_TOKEN` |
+| --- | --- | --- |
+| Used for | The Conversation API and engine approval | Downloading the engine, its checksum, and the encrypted models |
+| Read by | The development server of the example, while it runs | `npm run setup` only |
+| Format | `tl_test_…` (Sandbox) or `tl_live_…` (Production) | A JWT (`eyJ…`) |
+| Valid | Until you revoke it, or until the expiration date you set | 30 days |
+
+The two are not interchangeable. The example READMEs call `TELLUS_AUDIO_ENGINE_TOKEN` the install token.
+
+### Before you start
+
+- There is no self sign-up. Tellus creates a console account for your company, approves it, and then sends you the sign-in email and a temporary password.
+- Tellus also creates the project that your API keys belong to. If you have no project yet, ask your Tellus contact for one.
+
+### 1. Sign in
+
+1. Open https://public.api.tellus.ai.kr/console/company/login. The page title is **API console sign-in**.
+2. Enter your **Console email** and **Password**, and press **Sign in**.
+
+Do not start from `https://public.api.tellus.ai.kr/console` or `/console/login`. A browser that opens them for the first time goes to **User sign-in**, which is for the accounts of other Tellus services, and an API console account cannot sign in there.
+
+### 2. Issue the API key
+
+1. Open **API keys** in the menu on the left.
+2. Press **Issue API key**.
+3. Fill in the form:
+   - **Name**: up to 150 characters.
+   - **Environment**: **Sandbox** (`tl_test_`, for development) or **Production** (`tl_live_`).
+   - **Expiration (optional)**: leave it empty for a key that does not expire.
+4. Press the submit button. On the English screen this button is wrongly labeled **Issued**.
+5. In the **API key issued** window, press **Copy key**, and then **I have saved it**.
+
+- You can copy a key again later with **Copy** in the list.
+- The list shows only the keys of the environment selected with the **Sandbox** / **Production** switch at the top right.
+- Both kinds of key work on `https://public.speech.tellus.ai.kr`. Conversations, results, and usage are kept separate for each key environment, and only the key that created a Conversation can use it.
+
+### 3. Issue the audio engine token
+
+1. Open **Getting started** in the menu on the left. The **Run example apps** tab opens.
+2. In step 02, **Configure URLs and API_KEY**, press **Issue audio engine token** next to `TELLUS_AUDIO_ENGINE_TOKEN`.
+3. Press **Copy .env settings**. It copies two lines, `TELLUS_AUDIO_ENGINE_TOKEN=…` and `TELLUS_AUDIO_DOWNLOAD_BASE_URL=…`. Replace the same two lines in your `.env` with them.
+4. Check that **Installation distribution environment** is `prod · https://public.speech.tellus.ai.kr`.
+
+- The token is shown only on this page. Once you leave the page, issue a new one; earlier tokens stay valid until they expire.
+- A token expires 30 days after it is issued, and **Expires** shows the date. An engine that is already installed keeps working after that. You need a valid token only when you run `npm run setup` again: for a new clone, on another machine, or in CI.
+- One token serves your whole company, every example, and every platform. It is not tied to an API key or to Sandbox or Production.
+- Keep the token secret.
+- This step is shown only to a company API console account, the one you signed in with in step 1.
+
+### 4. Fill in `.env` and run setup
+
+Each example reads these variables from its own `.env`:
+
+| Example | Variables |
+| --- | --- |
+| `web/` | `API_KEY`, `TELLUS_AUDIO_ENGINE_TOKEN`, `TELLUS_AUDIO_DOWNLOAD_BASE_URL`, `VITE_REALTIME_SPEECH_HTTP_URL`, `VITE_REALTIME_SPEECH_WS_URL` |
+| `mobile/`, `flutter/`, `desktop/` | `API_KEY`, `TELLUS_AUDIO_ENGINE_TOKEN`, `TELLUS_AUDIO_DOWNLOAD_BASE_URL`, `REALTIME_SPEECH_HTTP_URL`, `REALTIME_SPEECH_WS_URL` |
+
+Do not add a `VITE_` or `EXPO_PUBLIC_` prefix to `API_KEY` or to the token. For `mobile/`, `flutter/`, and `desktop/`:
+
+```dotenv
+API_KEY=tl_test_...
+TELLUS_AUDIO_ENGINE_TOKEN=eyJ...
+TELLUS_AUDIO_DOWNLOAD_BASE_URL=https://public.speech.tellus.ai.kr
+REALTIME_SPEECH_HTTP_URL=https://public.speech.tellus.ai.kr
+REALTIME_SPEECH_WS_URL=wss://public.speech.tellus.ai.kr
+```
+
+For `web/`, the last two lines are `VITE_REALTIME_SPEECH_HTTP_URL` and `VITE_REALTIME_SPEECH_WS_URL`.
+
+Values exported in your shell take precedence over `.env`, so unset old ones first:
+
+```sh
+unset API_KEY TELLUS_AUDIO_ENGINE_TOKEN TELLUS_AUDIO_DOWNLOAD_BASE_URL
+npm run setup
+```
+
+### Matching environments
+
+| Console | HTTP server | WebSocket server | API keys |
+| --- | --- | --- | --- |
+| `https://public.api.tellus.ai.kr/console` (production) | `https://public.speech.tellus.ai.kr` | `wss://public.speech.tellus.ai.kr` | `tl_test_` and `tl_live_` |
+| The Tellus development console, only if you were given an account there | `https://public.devspeech.tellus.ai.kr` | `wss://public.devspeech.tellus.ai.kr` | Keys from that console |
+
+A key or token from one console is refused with `401` by the servers of the other.
+
+### Common problems
+
+| Problem | What to do |
+| --- | --- |
+| You cannot sign in: you are on the wrong sign-in page, or the email or password is wrong. | Sign in at `/console/company/login`. |
+| Your account is waiting for approval. | Ask your Tellus contact. |
+| **Issue API key** does nothing, because you have no project. | Ask your Tellus contact to create a project. |
+| **Getting started** asks you to sign in with a company account instead of showing the token button. | Sign in again at `/console/company/login`. |
+| The console says that token issuing is not ready yet. | Ask your Tellus contact. |
+| Setup stops with `Set TELLUS_AUDIO_ENGINE_TOKEN …`. | Do [step 3](#3-issue-the-audio-engine-token). |
+| Setup fails with `failed to download checksum … HTTP 401`. | The token expired, an API key was pasted in its place, or the token and `TELLUS_AUDIO_DOWNLOAD_BASE_URL` are in different environments. Issue a new token and paste the two lines from **Copy .env settings**. |
+| Setup fails with HTTP `404`. | That download server has not published this version or platform. Send the `source:` line and the version line of the output to your Tellus contact. |
+| Setup fails with HTTP `503`. | Try again a little later. |
+| A REST call returns `401`. | `API_KEY` is empty, holds the engine token, was revoked or has expired, or comes from the other console. |
+| `/v1/audio` closes with `1008` `engine_authentication_failed`. | The engine approval got something that is neither an API key nor an access token, such as the engine token. |
+| A WebSocket closes with `1008` `origin_not_allowed`. | Ask Tellus to register the Origin you deploy. `localhost` is always allowed. |
 
 ## API contract
 
