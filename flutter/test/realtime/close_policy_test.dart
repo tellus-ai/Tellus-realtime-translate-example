@@ -64,7 +64,7 @@ void main() {
         decide(1001, reason: 'Stream end encountered', lastError: lastError),
         fails(
           'audio_connection_replaced',
-          'Another device or tab took over the audio of this Conversation.',
+          'Another device or tab took over the audio of this session.',
           endConversation: false,
         ),
       );
@@ -75,7 +75,7 @@ void main() {
         decide(1008, reason: 'audio_connection_replaced'),
         fails(
           'audio_connection_replaced',
-          'Another device or tab took over the audio of this Conversation.',
+          'Another device or tab took over the audio of this session.',
           endConversation: false,
         ),
       );
@@ -86,7 +86,7 @@ void main() {
         decide(1008, reason: 'results_connection_replaced'),
         fails(
           'results_connection_replaced',
-          'Another device or tab took over the results of this Conversation.',
+          'Another device or tab took over the results of this session.',
           endConversation: false,
         ),
       );

@@ -51,10 +51,10 @@ const reconnectDelaysMs = [1000, 2000, 5000, 10000, 30000];
 const stableConnectionMs = 30000;
 
 const _endedReasons = {'conversation_ended', 'conversation_not_found', 'broadcast_ended', 'broadcast_not_found'};
-// A newer connection for the same Conversation took over this socket.
+// A newer connection for the same Conversation or Broadcast took over this socket.
 const _replacedMessages = {
-  'audio_connection_replaced': 'Another device or tab took over the audio of this Conversation.',
-  'results_connection_replaced': 'Another device or tab took over the results of this Conversation.',
+  'audio_connection_replaced': 'Another device or tab took over the audio of this session.',
+  'results_connection_replaced': 'Another device or tab took over the results of this session.',
 };
 // The server rechecks the API key while a socket is open and closes it with this code once the
 // key is revoked, expired, or changes scope. No `system.error` precedes it.

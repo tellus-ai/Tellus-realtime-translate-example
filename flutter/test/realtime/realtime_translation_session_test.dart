@@ -1081,7 +1081,7 @@ void main() {
       // the screen calls stop().
       expect(h.run(h.session.stop()), isTrue);
 
-      expect(h.state, (SessionPhase.error, 'Another device or tab took over the audio of this Conversation.'));
+      expect(h.state, (SessionPhase.error, 'Another device or tab took over the audio of this session.'));
       expect(h.run(h.session.stop()), isTrue);
       expect(h.snapshot.phase, SessionPhase.error);
       expect(h.endRequests, isEmpty);

@@ -448,6 +448,15 @@ void main() {
       expect(h.microphone.started, isFalse);
     });
 
+    sessionTest('leaves the Broadcast open when another device takes over its audio', (h) {
+      h.start();
+      h.audioSocket.serverClose(1008, 'audio_connection_replaced');
+      h.flush();
+
+      expect(h.state, (SessionPhase.error, 'Another device or tab took over the audio of this session.'));
+      expect(h.paths, isNot(contains(endPath)));
+    });
+
     sessionTest('stops with the reason when /v1/audio is refused, and ends the Broadcast', (h) {
       h.start();
       h.audioSocket.receive(systemError(1008, 'auth_failed', 'Authentication failed.'));
