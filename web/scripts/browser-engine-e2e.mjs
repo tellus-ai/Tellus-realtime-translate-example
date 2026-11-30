@@ -149,7 +149,7 @@ try {
   }
   const appStatusStart = server.stats.statuses.length;
   await page.goto(server.url);
-  await page.getByText('Audio SDK: 사용 중', { exact: true }).waitFor();
+  await page.getByText('Audio SDK: in use', { exact: true }).waitFor();
   await page.getByText('Client VAD: Disabled', { exact: true }).waitFor();
   const vadToggle = page.getByRole('checkbox', { name: 'Voice Activity Detection', exact: true });
   // Client VAD is selected by default. This run turns it off so that every synthetic frame is sent.
@@ -160,7 +160,7 @@ try {
   await page.screenshot({ path: resolve(temporary, 'sdk-enabled-idle.png') });
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await page.getByText('Status: recording', { exact: true }).waitFor({ timeout: 20000 });
-  await page.getByText('Audio SDK: 사용 중', { exact: true }).waitFor();
+  await page.getByText('Audio SDK: in use', { exact: true }).waitFor();
   assert.ok(await vadToggle.isDisabled());
   assert.equal(await vadToggle.isChecked(), false);
   await page.locator('.vad-option').click({ force: true });
@@ -172,7 +172,7 @@ try {
   await page.getByText('실제 엔진 통합 테스트', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await page.getByText('Status: paused', { exact: true }).waitFor();
-  await page.getByText('Audio SDK: 사용 중', { exact: true }).waitFor();
+  await page.getByText('Audio SDK: in use', { exact: true }).waitFor();
   assert.ok(await vadToggle.isDisabled());
   assert.equal(await vadToggle.isChecked(), false);
   const paused = server.stats.frames;
@@ -187,7 +187,7 @@ try {
   assert.ok(server.stats.authentications > beforeReconnect);
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await page.getByText('Status: ended', { exact: true }).waitFor({ timeout: 10000 });
-  await page.getByText('Audio SDK: 사용 중', { exact: true }).waitFor();
+  await page.getByText('Audio SDK: in use', { exact: true }).waitFor();
   assert.ok(await vadToggle.isEnabled());
   assert.equal(await vadToggle.isChecked(), false);
   const stopped = server.stats.frames;
@@ -197,7 +197,7 @@ try {
   await page.getByText('Status: recording', { exact: true }).waitFor({ timeout: 20000 });
   server.denyRenewal();
   await page.getByText('Status: error', { exact: true }).waitFor({ timeout: 5000 });
-  await page.getByText('Audio SDK: 사용 중', { exact: true }).waitFor();
+  await page.getByText('Audio SDK: in use', { exact: true }).waitFor();
   assert.ok(await vadToggle.isEnabled());
   assert.equal(await vadToggle.isChecked(), false);
   const invalidated = server.stats.frames;
@@ -219,7 +219,7 @@ try {
     'import.meta.env.VITE_TELLUS_AUDIO_SDK_ENABLED': JSON.stringify('false'),
   }, build: { outDir: staticRoot, emptyOutDir: true } });
   await page.goto(server.url);
-  await page.getByText('Audio SDK: 사용하지 않음', { exact: true }).waitFor();
+  await page.getByText('Audio SDK: not in use', { exact: true }).waitFor();
   assert.ok(await vadToggle.isEnabled());
   await vadToggle.check();
   assert.ok(await vadToggle.isChecked());

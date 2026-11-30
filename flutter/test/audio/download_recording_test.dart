@@ -51,7 +51,7 @@ void main() {
 
     await expectLater(
       downloadRecording(recording, serverUrl: serverUrl, client: client),
-      throwsA(isA<RealtimeApiError>().having((error) => error.message, 'message', contains('개발 서버(npm start)'))),
+      throwsA(isA<RealtimeApiError>().having((error) => error.message, 'message', contains('development server (npm start)'))),
     );
   });
 }

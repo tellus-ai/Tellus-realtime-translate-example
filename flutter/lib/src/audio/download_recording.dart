@@ -24,7 +24,7 @@ Future<String> downloadRecording(AudioRecordingFile recording, {required String 
     throw RealtimeApiError(
       message is String && message.isNotEmpty
           ? message
-          : '~/download에 저장하지 못했습니다. Mac에서 이 예제의 개발 서버(npm start)를 확인해 주세요.',
+          : "Could not save to ~/download. Check this example's development server (npm start) on the Mac.",
       response.statusCode,
     );
   }

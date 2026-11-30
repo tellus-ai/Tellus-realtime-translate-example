@@ -8,7 +8,7 @@ export async function downloadRecording(recording: AudioRecordingFile): Promise<
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    throw new Error(error?.message || '~/download에 저장하지 못했습니다. 로컬 개발 서버를 확인해 주세요.');
+    throw new Error(error?.message || 'Could not save to ~/download. Check that the local development server is running.');
   }
   const result = await response.json();
   return result.path;

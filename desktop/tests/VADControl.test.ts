@@ -45,7 +45,7 @@ describe('client VAD on the full screen', () => {
     expect(checkbox).toContain('aria-label="Voice Activity Detection"');
     expect(checkbox).toContain('checked=""');
     expect(checkbox).not.toContain('disabled=""');
-    expect(html).toContain('Audio SDK: 사용 중');
+    expect(html).toContain('Audio SDK: in use');
     expect(html).not.toContain('Disabled (audio-sdk)');
   });
 

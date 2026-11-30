@@ -196,7 +196,7 @@ This script checks the `/v1` server contract with PCM16, without going through t
 
 The test runs in Node.js, in the place of the example server and the browser together. It uses `API_KEY`
 from `.env` only as a Bearer token and never prints it. It creates a Conversation, saves its settings, issues
-an access token, verifies both WebSocket connections with that token and PCM16 transmission, and then
+an access token, checks that the server accepts both WebSocket connections with that token and the PCM16 audio, and then
 terminates the Conversation in `finally`.
 
 ```bash

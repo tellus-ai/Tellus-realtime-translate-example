@@ -47,7 +47,7 @@ describe('client VAD on the example screen', () => {
     const checkbox = html.match(/<input[^>]*type="checkbox"[^>]*>/)?.[0];
     expect(checkbox).not.toContain('disabled=""');
     expect(checkbox).toContain('checked=""');
-    expect(html).toContain('Audio SDK: 사용 중');
+    expect(html).toContain('Audio SDK: in use');
   });
 
   it('locks the VAD selection while a session is active', () => {

@@ -5,6 +5,7 @@ function trimTrailingSlash(value: string): string {
 }
 
 export const realtimeSpeechConfig = {
+  // Test-only, not in .env.example: `false` makes Start fail, since all capture uses the SDK.
   audioSdkEnabled: import.meta.env.VITE_TELLUS_AUDIO_SDK_ENABLED?.trim() !== 'false',
   // Whether the development server has an API key. The key itself stays on that server.
   apiKeyConfigured: import.meta.env.VITE_API_KEY_CONFIGURED === 'true',

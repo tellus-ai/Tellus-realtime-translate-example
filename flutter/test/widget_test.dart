@@ -76,7 +76,7 @@ void main() {
   testWidgets('opens the Conversation from the home screen, with Start disabled until an API key is configured', (tester) async {
     // `flutter test` passes no --dart-define, so the API key counts as not configured.
     await tester.pumpWidget(const TranslationApp());
-    await tester.tap(find.text('대화 (Conversation)'));
+    await tester.tap(find.text('Conversation'));
     await tester.pumpAndSettle();
 
     expect(find.text('Realtime Translation Example'), findsOneWidget);
@@ -125,10 +125,10 @@ void main() {
 
   testWidgets('shows the two modes and comes back from the Broadcast screen', (tester) async {
     await tester.pumpWidget(const TranslationApp());
-    expect(find.text('대화 (Conversation)'), findsOneWidget);
-    expect(find.text('방송 자막 (Broadcast)'), findsOneWidget);
+    expect(find.text('Conversation'), findsOneWidget);
+    expect(find.text('Broadcast captions'), findsOneWidget);
 
-    await tester.tap(find.text('방송 자막 (Broadcast)'));
+    await tester.tap(find.text('Broadcast captions'));
     await tester.pumpAndSettle();
     expect(find.text('Broadcast Captions Example'), findsOneWidget);
     expect(find.text('Set API_KEY in flutter/.env and restart npm start.'), findsOneWidget);

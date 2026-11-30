@@ -1,3 +1,6 @@
+// Live smoke test of the /v1 server contract, without the SDK or the engine. It only checks that
+// the server accepts both WebSockets and 0.5 s of PCM16 audio; it does not check transcripts or
+// translations.
 import WebSocket from 'ws';
 
 const httpBaseUrl = requiredEnvironment('REALTIME_SPEECH_HTTP_URL').replace(/\/+$/, '');
@@ -14,15 +17,15 @@ let resultSocket = null;
 let audioSocket = null;
 
 try {
-  console.log('1/7 health 확인');
+  console.log('1/7 Checking health');
   await requestJson('/health', { authenticated: false });
 
-  console.log('2/7 Conversation 생성');
-  // 본문 없이 만든다. 설정은 다음 호출에서 저장한다.
+  console.log('2/7 Creating a Conversation');
+  // No body: the settings are saved with the next call.
   const conversation = await requestJson('/v1/conversations', { method: 'POST' });
   conversationId = readConversationId(conversation);
 
-  console.log('3/7 번역 설정 저장');
+  console.log('3/7 Saving the settings');
   await requestJson(`/v1/conversations/${encodeURIComponent(conversationId)}/settings`, {
     body: {
       languages: ['ko-KR', 'en-US'],
@@ -30,23 +33,23 @@ try {
     },
   });
 
-  // 앱처럼 입장권으로 두 WebSocket을 연다. API 키는 REST 호출에만 쓴다.
-  console.log('4/7 입장권 발급');
+  // Like the app, both WebSockets open with an access token. The API key is for the REST calls only.
+  console.log('4/7 Issuing an access token');
   const issued = await requestJson('/v1/access-tokens', {
     body: { session_kind: 'conversation', session_id: conversationId },
   });
-  if (typeof issued?.access_token !== 'string' || !issued.access_token) throw new Error('응답에 access_token이 없습니다.');
+  if (typeof issued?.access_token !== 'string' || !issued.access_token) throw new Error('The response has no access_token.');
   accessToken = issued.access_token;
 
-  console.log('5/7 Result WebSocket 연결');
+  console.log('5/7 Connecting the Result WebSocket');
   resultSocket = createSocket(
     `${websocketBaseUrl}/v1/conversations/${encodeURIComponent(conversationId)}/results`,
   );
-  // /v1 연결은 ready 메시지를 보내지 않는다. 서버는 연결을 받은 직후에도 거절할 수 있으므로
-  // 열린 뒤 잠시 동안 system.error나 close가 오지 않는지 확인한다.
+  // /v1 sockets send no ready message, and the server can refuse a connection right after accepting
+  // it, so check that no system.error or close arrives for a moment after it opens.
   await Promise.all([waitForOpen(resultSocket), waitForAcceptance(resultSocket, 'Result')]);
 
-  console.log('6/7 Audio WebSocket 연결 및 PCM16 전송');
+  console.log('6/7 Connecting the Audio WebSocket and sending PCM16');
   audioSocket = createSocket(
     `${websocketBaseUrl}/v1/audio?conversation_id=${encodeURIComponent(conversationId)}&audio_format=pcm16`,
   );
@@ -56,19 +59,19 @@ try {
     waitForAcceptance(socket, 'Audio'),
   ]);
 
-  console.log('7/7 원격 연결 smoke 성공');
+  console.log('7/7 The server accepted both connections and the audio');
 } finally {
   closeSocket(audioSocket);
   closeSocket(resultSocket);
   if (conversationId !== null) {
-    console.log('정리: 테스트 Conversation 종료');
+    console.log('Cleanup: ending the test Conversation');
     await requestJson(`/v1/conversations/${encodeURIComponent(conversationId)}/end`, { method: 'POST' });
   }
 }
 
 function requiredEnvironment(name) {
   const value = process.env[name]?.trim();
-  if (!value) throw new Error(`${name} 환경변수가 필요합니다.`);
+  if (!value) throw new Error(`Set the ${name} environment variable.`);
   return value;
 }
 
@@ -86,7 +89,7 @@ async function requestJson(path, options = {}) {
     try { body = JSON.parse(text); } catch { body = text; }
   }
   if (!response.ok) {
-    throw new Error(`${path} 요청 실패: HTTP ${response.status} ${readPublicMessage(body)}`.trim());
+    throw new Error(`${path} failed: HTTP ${response.status} ${readPublicMessage(body)}`.trim());
   }
   return unwrapEnvelope(body);
 }
@@ -99,17 +102,18 @@ function readPublicMessage(body) {
   if (!body || typeof body !== 'object') return typeof body === 'string' ? body : '';
   if (Array.isArray(body.message)) return body.message.find((item) => typeof item === 'string') || '';
   if (typeof body.message === 'string') return body.message;
-  // POST /v1/access-tokens는 오류를 {"detail": "..."}로 돌려준다.
+  // POST /v1/access-tokens reports an error as {"detail": "..."}.
   return typeof body.detail === 'string' ? body.detail : '';
 }
 
 function readConversationId(body) {
   const value = body && typeof body === 'object' ? body.conversation_id : null;
-  if (typeof value !== 'string' || !value) throw new Error('응답에 conversation_id가 없습니다.');
+  if (typeof value !== 'string' || !value) throw new Error('The response has no conversation_id.');
   return value;
 }
 
-// /v1 WebSocket은 자격 증명이 필요하다. 앱처럼 입장권을 URL이 아니라 handshake 헤더로 보낸다.
+// The /v1 WebSockets need a credential. Like the app, the access token goes in the handshake
+// header, not in the URL.
 function createSocket(url) {
   return new WebSocket(url, {
     headers: { Authorization: `Bearer ${accessToken}`, ...(origin ? { Origin: origin } : {}) },
@@ -130,7 +134,7 @@ function waitForOpen(socket) {
   });
 }
 
-/** 연결이 열린 뒤 1초 동안 서버가 거절하지 않으면 받아들인 것으로 본다. */
+/** Counts the socket as accepted when the server does not refuse it within 1 second of opening. */
 function waitForAcceptance(socket, name) {
   return new Promise((resolve, reject) => {
     let timeout = null;
@@ -144,29 +148,38 @@ function waitForAcceptance(socket, name) {
       if (payload?.type === 'system.error') {
         fail(`system.error: ${readPublicMessage(payload)} (${payload.data?.reason ?? 'no reason'})`);
       } else if (payload?.type === 'result' || payload?.type === 'participants.snapshot') {
-        // 버전 없는 /conversations 경로의 메시지 모양이다. /v1 연결에는 오지 않아야 한다.
+        // Message shapes of the unversioned /conversations routes; a /v1 socket must not send them.
         fail(`sent a message of the unversioned routes: ${payload.type}`);
       }
     });
   });
 }
 
+// Sends 0.5 s of near-silence in 20 ms PCM16 frames. Audio goes first: the server ignores an
+// audio.status that arrives before it processes the socket's audio.
 async function sendSilence(socket) {
   let sample = 0;
-  socket.send(JSON.stringify(audioStatus('capturing', sample, 1)));
   for (let index = 0; index < 25; index += 1) {
-    socket.send(Buffer.alloc(640));
+    socket.send(ditheredSilence());
     sample += 320;
+    if (index === 0) socket.send(JSON.stringify(audioStatus('capturing', sample)));
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  socket.send(JSON.stringify(audioStatus('idle', sample, 2)));
+  socket.send(JSON.stringify(audioStatus('idle', sample)));
 }
 
-function audioStatus(state, sample, sequence) {
+// Random ±1 LSB noise (about -90 dBFS) instead of exact zeros, which can disturb the speech
+// recognizer's endpointing (see pcm16/README.md).
+function ditheredSilence() {
+  const frame = Buffer.alloc(640);
+  for (let offset = 0; offset < frame.length; offset += 2) frame.writeInt16LE(Math.random() < 0.5 ? -1 : 1, offset);
+  return frame;
+}
+
+function audioStatus(state, sample) {
   return {
     type: 'audio.status',
     version: 1,
-    status_seq: sequence,
     boundary_sample: sample,
     mic: { state },
     // Client VAD is on, as in the app. Silence never opens the gate, so no gate event is sent.
