@@ -255,7 +255,7 @@ export class RealtimeTranslationSession {
 
   private configureCapture(capture: MicrophoneCapture): void {
     if (!capture.audioSdkReady) throw new Error('Audio SDK is required. Non-SDK audio capture is not supported.');
-    capture.setVadEnabled(false);
+    capture.setVadEnabled(this.clientVad);
     capture.onError((_error, detail) => {
       if (this.capture === capture && !detail.recoverable) {
         this.failActiveSession(`Audio capture failed: ${detail.message}`);
@@ -286,7 +286,7 @@ export class RealtimeTranslationSession {
     this.statusSequence = 0;
     this.desiredPaused = false;
     this.acceptingAudio = false;
-    this.clientVad = false;
+    this.clientVad = input.clientVad;
     this.engineGate = 'closed';
     this.update({
       phase: 'preparing-audio',
@@ -296,7 +296,7 @@ export class RealtimeTranslationSession {
       audioSdkReady: false,
       recordingAvailable: false,
       denoise: { ...this.snapshot.denoise, applied: null, error: null },
-      vad: disabledVadSnapshot(true),
+      vad: input.clientVad ? sileroVadSnapshot(false) : disabledVadSnapshot(true),
     });
 
     try {
@@ -311,6 +311,7 @@ export class RealtimeTranslationSession {
       this.update({
         phase: 'creating',
         audioSdkReady: true,
+        vad: input.clientVad ? this.readVadSnapshot() : this.snapshot.vad,
       });
 
       const conversationId = await this.api.createConversation();
@@ -319,7 +320,7 @@ export class RealtimeTranslationSession {
         return;
       }
       this.update({ phase: 'configuring', conversationId });
-      await this.api.saveInterpretationSettings(conversationId, { ...input, clientVad: false });
+      await this.api.saveInterpretationSettings(conversationId, input);
       if (generation !== this.generation) return;
       this.update({ phase: 'connecting' });
       this.accessTokens = new ConversationAccessTokens(() => this.api.issueAccessToken(conversationId));

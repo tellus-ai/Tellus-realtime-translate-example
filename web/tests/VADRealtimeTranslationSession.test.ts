@@ -102,36 +102,56 @@ describe('SDK output transport', () => {
     await session.stop();
   });
 
-  it('ignores gate events with client VAD disabled and flushes unchanged Opus bytes before idle', async () => {
+  it('reports gate events before their audio and flushes unchanged Opus bytes before idle', async () => {
     const microphone = new FakeMicrophone();
     const session = new RealtimeTranslationSession(endpoints, microphone);
     await session.start(input);
     microphone.emit(chunk([1, 2, 3], 'speech_gate_opened'));
+    expect(session.getSnapshot().vad).toMatchObject({ enabled: true, gate: 'open' });
     microphone.emit(chunk([9], 'speech_gate_closed'));
     const socket = FakeSocket.instances[1]!;
     expect(socket.url).toContain('audio_format=opus');
-    expect(status(socket.messages[0]).vad).toEqual({ enabled: false });
-    expect(Array.from(new Uint8Array(socket.messages[1] as ArrayBuffer))).toEqual([1, 2, 3]);
-    expect(Array.from(new Uint8Array(socket.messages[2] as ArrayBuffer))).toEqual([9]);
+    expect(status(socket.messages[0]).vad).toEqual({ enabled: true });
+    expect(status(socket.messages[1])).toMatchObject({ boundary_sample: 0, vad: { enabled: true, event: 'speech_gate_opened' } });
+    expect(Array.from(new Uint8Array(socket.messages[2] as ArrayBuffer))).toEqual([1, 2, 3]);
+    expect(status(socket.messages[3])).toMatchObject({ boundary_sample: 320, vad: { enabled: true, event: 'speech_gate_closed' } });
+    expect(Array.from(new Uint8Array(socket.messages[4] as ArrayBuffer))).toEqual([9]);
     microphone.tail = chunk([5, 6], undefined, 7);
     await session.stop();
-    expect(Array.from(new Uint8Array(socket.messages[3] as ArrayBuffer))).toEqual([5, 6]);
-    expect(status(socket.messages[4])).toMatchObject({ boundary_sample: 960, mic: { state: 'idle' }, vad: { enabled: false } });
+    expect(Array.from(new Uint8Array(socket.messages[5] as ArrayBuffer))).toEqual([5, 6]);
+    expect(status(socket.messages[6])).toMatchObject({ boundary_sample: 960, mic: { state: 'idle' }, vad: { enabled: true } });
+    expect(status(socket.messages[6]).vad.event).toBeUndefined();
   });
 
-  it('suppresses late output while paused and resumes with client VAD disabled', async () => {
+  it('closes an open gate before pausing and suppresses late output while paused', async () => {
     const microphone = new FakeMicrophone();
     const session = new RealtimeTranslationSession(endpoints, microphone);
     await session.start(input);
     microphone.emit(chunk([1], 'speech_gate_opened'));
     await session.pause();
     const socket = FakeSocket.instances[1]!;
+    expect(status(socket.messages.at(-2)!)).toMatchObject({ mic: { state: 'capturing' }, vad: { event: 'speech_gate_closed' } });
+    expect(status(socket.messages.at(-1)!)).toMatchObject({ mic: { state: 'paused' }, vad: { enabled: true } });
     const count = socket.messages.length;
     microphone.emit(chunk([2], 'speech_gate_opened'));
     expect(socket.messages).toHaveLength(count);
     await session.resume();
     microphone.emit(chunk([3], 'speech_gate_opened'));
-    expect(status(socket.messages.at(-2)!)).toMatchObject({ boundary_sample: 320, vad: { enabled: false } });
+    expect(status(socket.messages.at(-2)!)).toMatchObject({ boundary_sample: 320, vad: { enabled: true, event: 'speech_gate_opened' } });
+    await session.stop();
+  });
+
+  it('ignores gate events when the user turns client VAD off', async () => {
+    const microphone = new FakeMicrophone();
+    const session = new RealtimeTranslationSession(endpoints, microphone);
+    await session.start({ ...input, clientVad: false });
+    expect(microphone.preparedVad).toBe(false);
+    const settings = JSON.parse(String(vi.mocked(fetch).mock.calls[1]?.[1]?.body));
+    expect(settings.transcription.client_vad).toBe(false);
+    microphone.emit(chunk([1, 2, 3], 'speech_gate_opened'));
+    const socket = FakeSocket.instances[1]!;
+    expect(status(socket.messages[0]).vad).toEqual({ enabled: false });
+    expect(Array.from(new Uint8Array(socket.messages[1] as ArrayBuffer))).toEqual([1, 2, 3]);
     await session.stop();
   });
 
@@ -148,14 +168,15 @@ describe('SDK output transport', () => {
     await session.stop();
   });
 
-  it('overrides requested client VAD without changing the Rust Opus codec', async () => {
+  it('prepares SDK VAD and saves client_vad when client VAD is requested', async () => {
     const microphone = new FakeMicrophone();
     const session = new RealtimeTranslationSession(endpoints, microphone);
     await session.start(input);
-    expect(microphone.preparedVad).toBe(false);
+    expect(microphone.preparedVad).toBe(true);
+    expect(session.getSnapshot().vad).toMatchObject({ enabled: true, ready: true, mode: 'silero', gate: 'closed' });
     expect(FakeSocket.instances[1]?.url).toContain('audio_format=opus');
     const settings = JSON.parse(String(vi.mocked(fetch).mock.calls[1]?.[1]?.body));
-    expect(settings.transcription.client_vad).toBe(false);
+    expect(settings.transcription.client_vad).toBe(true);
     await session.stop();
   });
 });

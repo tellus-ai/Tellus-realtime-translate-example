@@ -18,7 +18,7 @@ export interface MicrophoneRecorder {
 
 // Denoise starts off. When it is turned on, it runs in close_talk mode: a near-speech gate turns sound
 // that is not close to the microphone into silence (about 330 ms more delay, attenuation capped).
-// The values are the engine defaults (SDK 0.3.13 / engine 0.4.13), written out so they can be tuned.
+// The values are the engine defaults (SDK 0.3.15 / engine 0.4.15), written out so they can be tuned.
 export const DENOISE_SETTINGS = {
   denoiseMode: 'close_talk',
   closeTalkThresholdDb: 30,
@@ -53,7 +53,7 @@ export class BrowserMicrophone implements MicrophoneRecorder {
     return this.denoise;
   }
 
-  async prepare(_clientVad: boolean): Promise<void> {
+  async prepare(clientVad: boolean): Promise<void> {
     await this.stop();
     const generation = ++this.generation;
     try {
@@ -61,9 +61,9 @@ export class BrowserMicrophone implements MicrophoneRecorder {
       const engine = await AudioEngine.init({
         micEnabled: true, processing: { sampleRate: 16000, chunkDurationMs: 20 },
         transport: { codec: 'opus', bitrateBps: 64000 },
-        vadEnabled: false, denoiseEnabled: this.denoise, ...DENOISE_SETTINGS,
+        vadEnabled: clientVad, denoiseEnabled: this.denoise, ...DENOISE_SETTINGS,
         echoCancellationEnabled: true, micAgc2Enabled: false,
-      }, browserEngineAssets(false));
+      }, browserEngineAssets(clientVad));
       if (generation !== this.generation) {
         await engine.dispose();
         return;

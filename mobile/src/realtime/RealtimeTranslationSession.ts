@@ -115,7 +115,7 @@ export class RealtimeTranslationSession {
     this.sampleCursor = 0;
     this.statusSequence = 0;
     this.desiredPaused = false;
-    this.clientVad = false;
+    this.clientVad = input.clientVad;
     this.acceptingAudio = false;
     this.update({
       phase: 'creating',
@@ -125,21 +125,22 @@ export class RealtimeTranslationSession {
       audioSdkReady: false,
       recordingAvailable: false,
       denoise: { ...this.snapshot.denoise, applied: null, error: null },
-      vad: DISABLED_VAD_SNAPSHOT,
+      vad: input.clientVad ? INITIAL_SILERO_VAD_SNAPSHOT : DISABLED_VAD_SNAPSHOT,
     });
     try {
       if (this.endpoints.audioSdkEnabled === false) throw new Error('Audio SDK is required. Enable audio-sdk before starting a session.');
-      await this.microphone.prepare(false);
+      await this.microphone.prepare(input.clientVad);
       if (generation !== this.generation) return;
       if (!this.microphone.audioSdkReady) throw new Error('Audio SDK is required. Non-SDK audio capture is not supported.');
-      this.update({ audioSdkReady: true, denoise: { ...this.snapshot.denoise, applied: this.microphone.denoiseEnabled } });
+      this.update({ audioSdkReady: true, denoise: { ...this.snapshot.denoise, applied: this.microphone.denoiseEnabled },
+        ...(input.clientVad ? { vad: { ...INITIAL_SILERO_VAD_SNAPSHOT, ready: true } } : {}) });
       const conversationId = await createConversation(this.endpoints);
       if (generation !== this.generation) {
         await endConversation(this.endpoints, conversationId).catch(() => {});
         return;
       }
       this.update({ phase: 'configuring', conversationId });
-      await saveInterpretationSettings(this.endpoints, conversationId, input.sourceLanguage, input.targetLanguage, false);
+      await saveInterpretationSettings(this.endpoints, conversationId, input.sourceLanguage, input.targetLanguage, input.clientVad);
       if (generation !== this.generation) return;
       this.update({ phase: 'connecting' });
       this.accessTokens = new ConversationAccessTokens(this.endpoints, conversationId);
@@ -527,7 +528,7 @@ export class RealtimeTranslationSession {
     this.closeSocket('audio');
     if (!keepResultSocket) this.closeSocket('result');
     await this.microphone.stop().catch(() => {});
-    this.update({ audioSdkReady: false, recordingAvailable: this.recording.hasAudio });
+    this.update({ audioSdkReady: false, recordingAvailable: this.recording.hasAudio, denoise: { ...this.snapshot.denoise, applied: null, updating: false } });
   }
   private enqueueLifecycle(operation: () => Promise<void>): Promise<void> {
     const result = this.lifecycleQueue.then(operation);

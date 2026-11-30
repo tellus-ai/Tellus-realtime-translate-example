@@ -144,14 +144,14 @@ export class RealtimeTranslationSession {
       audioSdkReady: false,
       recordingAvailable: false,
       denoise: { ...this.snapshot.denoise, applied: null, error: null },
-      vad: disabledVadSnapshot(true),
+      vad: input.clientVad ? sileroVadSnapshot(false) : disabledVadSnapshot(true),
     });
     window.addEventListener('online', this.handleOnline);
     window.addEventListener('visibilitychange', this.handleVisibilityChange);
 
     try {
       if (this.endpoints.audioSdkEnabled === false) throw new Error('Audio SDK is required. Enable audio-sdk before starting a session.');
-      await this.microphone.prepare(false);
+      await this.microphone.prepare(input.clientVad);
       if (generation !== this.generation) return;
       if (!this.microphone.audioSdkReady) throw new Error('Audio SDK is required. Non-SDK audio capture is not supported.');
       this.update({ phase: 'creating', audioSdkReady: true, denoise: { ...this.snapshot.denoise, applied: this.microphone.denoiseEnabled } });
@@ -167,7 +167,7 @@ export class RealtimeTranslationSession {
         conversationId,
         input.sourceLanguage,
         input.targetLanguage,
-        false,
+        input.clientVad,
       );
       if (generation !== this.generation) return;
       this.update({ phase: 'connecting' });
@@ -180,7 +180,7 @@ export class RealtimeTranslationSession {
       if (!await this.openSocket('result', conversationId, accessToken) || generation !== this.generation) return;
       if (!await this.openSocket('audio', conversationId, accessToken) || generation !== this.generation) return;
 
-      this.update({ vad: disabledVadSnapshot(true) });
+      this.update({ vad: input.clientVad ? sileroVadSnapshot(true) : disabledVadSnapshot(true) });
       const framesBeforeMicrophoneReady: AudioChunk[] = [];
       let microphoneReady = false;
       await this.microphone.start((frame) => {

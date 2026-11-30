@@ -379,27 +379,47 @@ afterEach(() => {
 });
 
 describe('RealtimeTranslationSession with the audio engine', () => {
-  it('requires SDK capture and disables client VAD even when requested', async () => {
-    const { session, capture, audioSocket } = await startSession(true);
+  it('uses client VAD by default: vadEnabled, client_vad true, and each gate status before its frame', async () => {
+    const { session, capture } = createSession();
+    // The default Start input of the example (the VAD toggle starts checked).
+    await session.start(input);
+    const audioSocket = FakeSocket.instances[1]!;
     capture.emit();
     capture.emit('speech_gate_opened');
     capture.emit();
     capture.emit('speech_gate_closed');
 
     expect(audioSocket.url).toBe('wss://example.test/v1/audio?conversation_id=conversation-1&audio_format=opus');
-    expect(capture.vadEnabled).toBe(false);
+    expect(capture.vadEnabled).toBe(true);
     expect(server.settings).toEqual([
-      { languages: ['ko-KR', 'en-US'], transcription: { client_vad: false } },
+      { languages: ['ko-KR', 'en-US'], transcription: { client_vad: true } },
     ]);
-    expect(readStatus(audioSocket.sent[0])).toMatchObject({ status_seq: 1, boundary_sample: 0, vad: { enabled: false } });
-    expect(audioSocket.sent.slice(1)).toEqual([1, 2, 3, 4].map((value) => new Uint8Array([value])));
-    expect(session.getSnapshot()).toMatchObject({ audioSdkReady: true, vad: { enabled: false, mode: 'disabled' } });
+    const messages = audioSocket.sent;
+    expect(readStatus(messages[0])).toMatchObject({ status_seq: 1, boundary_sample: 0, mic: { state: 'capturing' }, vad: { enabled: true } });
+    expect(messages[1]).toEqual(new Uint8Array([1]));
+    expect(readStatus(messages[2])).toMatchObject({ status_seq: 2, boundary_sample: 320, mic: { state: 'capturing' }, vad: { enabled: true, event: 'speech_gate_opened' } });
+    expect(messages[3]).toEqual(new Uint8Array([2]));
+    expect(messages[4]).toEqual(new Uint8Array([3]));
+    expect(readStatus(messages[5])).toMatchObject({ status_seq: 3, boundary_sample: 960, vad: { enabled: true, event: 'speech_gate_closed' } });
+    expect(messages[6]).toEqual(new Uint8Array([4]));
+    expect(session.getSnapshot()).toMatchObject({ audioSdkReady: true, vad: { enabled: true, ready: true, mode: 'silero', gate: 'closed' } });
 
     await session.stop();
     expect(endRequests()).toHaveLength(1);
     expect(capture.stopped).toBe(true);
-    expect(readStatus(audioSocket.sent.at(-1))).toMatchObject({ mic: { state: 'idle' } });
+    expect(readStatus(messages.at(-1))).toMatchObject({ mic: { state: 'idle' } });
     expect(session.getSnapshot()).toMatchObject({ phase: 'ended', audioSdkReady: false });
+  });
+
+  it('does not send a chunk without audio data, but still announces its gate event', async () => {
+    const { session, capture, audioSocket } = await startSession(true);
+    const deliver = (capture as unknown as { chunkCallback: (error: Error | null, chunk: CapturedAudioChunk) => void }).chunkCallback;
+    capture.status = { ...capture.status, vadGateState: 'open', vadIsSpeech: true, vadProbability: 0.9 };
+    deliver(null, { data: { microphone: new Uint8Array(0) }, sampleCount: 320, gateEvent: 'speech_gate_opened' });
+
+    expect(audioSocket.sent).toHaveLength(2);
+    expect(readStatus(audioSocket.sent[1])).toMatchObject({ vad: { event: 'speech_gate_opened' } });
+    await session.stop();
   });
 
   it('turns the engine gate off for server VAD', async () => {
@@ -414,22 +434,23 @@ describe('RealtimeTranslationSession with the audio engine', () => {
     await session.stop();
   });
 
-  it('keeps client VAD disabled while pausing and resuming', async () => {
+  it('closes an open boundary before pausing and re-opens it when speech continues after resume', async () => {
     const { session, capture, audioSocket } = await startSession(true);
     capture.emit('speech_gate_opened');
     await session.pause();
 
     const messages = audioSocket.sent;
     expect(capture.paused).toBe(true);
-    expect(readStatus(messages[2])).toMatchObject({ boundary_sample: 320, mic: { state: 'paused' }, vad: { enabled: false } });
-    expect(session.getSnapshot().audioSdkReady).toBe(true);
+    expect(readStatus(messages[3])).toMatchObject({ boundary_sample: 320, mic: { state: 'capturing' }, vad: { event: 'speech_gate_closed' } });
+    expect(readStatus(messages[4])).toMatchObject({ boundary_sample: 320, mic: { state: 'paused' } });
+    expect(readStatus(messages[4]).vad).not.toHaveProperty('event');
 
     await session.resume();
-    capture.emit('speech_gate_opened');
+    capture.emit();
     expect(capture.paused).toBe(false);
-    expect(readStatus(messages[3])).toMatchObject({ mic: { state: 'capturing' }, vad: { enabled: false } });
-    expect(messages[4]).toEqual(new Uint8Array([2]));
-    expect(messages).toHaveLength(5);
+    expect(readStatus(messages[5])).toMatchObject({ mic: { state: 'capturing' } });
+    expect(readStatus(messages[6])).toMatchObject({ boundary_sample: 320, vad: { event: 'speech_gate_opened' } });
+    expect(messages[7]).toEqual(new Uint8Array([2]));
     await session.stop();
   });
 
@@ -446,7 +467,7 @@ describe('RealtimeTranslationSession with the audio engine', () => {
 
     capture.emit();
     const messages = reopened.sent;
-    expect(readStatus(messages[0])).toMatchObject({ status_seq: 2, boundary_sample: 0, mic: { state: 'capturing' } });
+    expect(readStatus(messages[0])).toMatchObject({ status_seq: 3, boundary_sample: 0, mic: { state: 'capturing' } });
     expect(messages[1]).toEqual(new Uint8Array([2]));
     await session.stop();
   });
@@ -1137,10 +1158,10 @@ describe('RealtimeTranslationSession reconnects', () => {
     expect(capture.capturing).toBe(true);
 
     capture.emit('speech_gate_opened');
-    // Status first, then audio counted from sample 0 again; client VAD stays disabled.
-    const [status, frame] = reopened.sent;
+    // Status first, then the gate event of the restarted capture, both counted from sample 0 again.
+    const [status, gateOpened, frame] = reopened.sent;
     expect(readStatus(status)).toMatchObject({ boundary_sample: 0, mic: { state: 'capturing' } });
-    expect(readStatus(status).vad).toEqual({ enabled: false });
+    expect(readStatus(gateOpened)).toMatchObject({ boundary_sample: 0, vad: { event: 'speech_gate_opened' } });
     expect(frame).toBeInstanceOf(Uint8Array);
     // status_seq keeps counting through the Conversation.
     expect(readStatus(status).status_seq).toBeGreaterThan(readStatus(audioSocket.sent[0]).status_seq);
@@ -1478,7 +1499,7 @@ describe('RealtimeTranslationSession while starting', () => {
 });
 
 describe('RealtimeTranslationSession stop', () => {
-  it('sends idle, waits for the last finals, closes /audio, ends, then closes Result', async () => {
+  it('sends gate close and idle, waits for the last finals, closes /audio, ends, then closes Result', async () => {
     server.sendsEnded = false;
     const { session, capture, resultSocket, audioSocket } = await startSession(true);
     capture.emit('speech_gate_opened');
@@ -1487,18 +1508,18 @@ describe('RealtimeTranslationSession stop', () => {
 
     const stopped = session.stop();
     await flush();
-    expect(timeline).toEqual(['audio.status idle']);
+    expect(timeline).toEqual(['audio.status capturing speech_gate_closed', 'audio.status idle']);
     expect(session.getSnapshot().phase).toBe('stopping');
 
     await vi.advanceTimersByTimeAsync(1_000);
     resultSocket.receive(result('transcript.final', 0, '안녕하세요.'));
     await flush();
     // The transcript is final, but its translation is still missing.
-    expect(timeline).toHaveLength(1);
+    expect(timeline).toHaveLength(2);
     expect(capture.authorized).toBe(true);
     resultSocket.receive(result('translation.final', 0, 'Hello.', 'en-US'));
     await flush();
-    expect(timeline.slice(1)).toEqual(['audio close', `POST ${END_PATH}`]);
+    expect(timeline.slice(2)).toEqual(['audio close', `POST ${END_PATH}`]);
     expect(audioSocket.detached).toBe(true);
     // Closing `/audio` disposes its authorization, which stops native capture.
     expect(capture.authorized).toBe(false);
@@ -1510,7 +1531,7 @@ describe('RealtimeTranslationSession stop', () => {
     resultSocket.receive(result('transcript.final', 1, '마지막 문장.'));
     resultSocket.receive({ type: 'conversation.ended', data: {} });
     await stopped;
-    expect(timeline.slice(3)).toEqual(['result close']);
+    expect(timeline.slice(4)).toEqual(['result close']);
     expect(session.getSnapshot()).toMatchObject({
       phase: 'ended',
       error: null,
@@ -1601,6 +1622,7 @@ describe('RealtimeTranslationSession stop', () => {
 
     await session.stop({ waitForResults: false });
     expect(timeline).toEqual([
+      'audio.status capturing speech_gate_closed',
       'audio.status idle',
       'audio close',
       `POST ${END_PATH}`,
@@ -1745,7 +1767,7 @@ describe('desktop SDK denoise selection', () => {
     });
     expect(session.getSnapshot().rows).toBe(rows);
     expect(captures[0]).toMatchObject({ stopped: true, authorized: false });
-    expect(captures[1]).toMatchObject({ capturing: true, authorized: true, vadEnabled: false });
+    expect(captures[1]).toMatchObject({ capturing: true, authorized: true, vadEnabled: true });
     expect(originalAudio!.readyState).toBe(FakeSocket.CLOSED);
     expect(enabledAudio.authorizationRequests).toHaveLength(1);
     expect(readStatus(enabledAudio.sent[0])).toMatchObject({ boundary_sample: 0, mic: { state: 'capturing' } });

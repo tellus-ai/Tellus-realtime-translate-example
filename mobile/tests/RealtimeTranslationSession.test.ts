@@ -96,6 +96,12 @@ class FakeMicrophone implements MicrophoneRecorder {
       sampleRate: 16000, sampleCount: 320, validSampleCount: 320, durationMs: 20, sample: 0, timestamp: 0, rms: 0,
       gateEvent: event });
   }
+  /** A chunk with a given gate event and payload size; an empty payload carries only the event. */
+  emitChunk(gateEvent: AudioChunk['gateEvent'], bytes: number): void {
+    this.onFrame?.({ data: { microphone: new Uint8Array(bytes) }, trackSource: 'microphone', codec: 'opus',
+      sampleRate: 16000, sampleCount: bytes ? 320 : 0, validSampleCount: bytes ? 320 : 0, durationMs: bytes ? 20 : 0, sample: 0, timestamp: 0, rms: 0,
+      gateEvent });
+  }
   /** The native recorder reports an error. */
   fail(error: Error): void {
     this.onError?.(error);
@@ -620,10 +626,12 @@ describe('RealtimeTranslationSession reconnects', () => {
 
     microphone.emit();
     await flush();
-    // Status first, then audio counted from sample 0 again; client VAD stays disabled.
-    const [status, frame] = reopened.sent;
+    // Status first, then audio counted from sample 0 again. The gate starts closed on the new
+    // socket, so the first frame opens it again before its audio.
+    const [status, gateStatus, frame] = reopened.sent;
     expect(JSON.parse(status as string)).toMatchObject({ boundary_sample: 0, mic: { state: 'capturing' } });
-    expect(JSON.parse(status as string).vad).toEqual({ enabled: false });
+    expect(JSON.parse(status as string).vad).toEqual({ enabled: true });
+    expect(JSON.parse(gateStatus as string)).toMatchObject({ boundary_sample: 0, vad: { enabled: true, event: 'speech_gate_opened' } });
     expect(frame).toBeInstanceOf(ArrayBuffer);
     // status_seq keeps counting through the Conversation.
     expect(JSON.parse(status as string).status_seq).toBeGreaterThan(
@@ -683,7 +691,7 @@ describe('RealtimeTranslationSession reconnects', () => {
     expect(audioSocket.sent.filter((item) => typeof item === 'string')).toHaveLength(1);
   });
 
-  it('keeps client VAD disabled and the sample cursor while only Result reconnects', async () => {
+  it('keeps the client VAD gate and the sample cursor while only Result reconnects', async () => {
     const { session, microphone, resultSocket, audioSocket } = await startSession(true);
     microphone.emit();
     await flush();
@@ -692,10 +700,11 @@ describe('RealtimeTranslationSession reconnects', () => {
     microphone.emit();
     await flush();
 
-    expect(session.getSnapshot()).toMatchObject({ phase: 'recording', audioSdkReady: true, vad: { enabled: false } });
-    // Result reconnect does not insert another audio status or enable client VAD.
+    expect(session.getSnapshot()).toMatchObject({ phase: 'recording', audioSdkReady: true, vad: { enabled: true, gate: 'open' } });
+    // Result reconnect does not insert another audio status or reset the gate.
     expect(audioSocket.sent.map((item) => (typeof item === 'string' ? describeStatus(item) : 'audio frame'))).toEqual([
       'audio.status capturing',
+      'audio.status capturing speech_gate_opened',
       'audio frame',
       'audio frame',
     ]);
@@ -1236,17 +1245,18 @@ describe('RealtimeTranslationSession stop', () => {
 
     const stopped = session.stop();
     await flush();
-    expect(timeline).toEqual(['audio.status idle']);
+    // The open gate is closed before idle.
+    expect(timeline).toEqual(['audio.status capturing speech_gate_closed', 'audio.status idle']);
     expect(session.getSnapshot().phase).toBe('stopping');
 
     await jest.advanceTimersByTimeAsync(1_000);
     resultSocket.receive(result('transcript.final', 0, '안녕하세요.'));
     await flush();
     // The transcript is final, but its translation is still missing.
-    expect(timeline).toHaveLength(1);
+    expect(timeline).toHaveLength(2);
     resultSocket.receive(result('translation.final', 0, 'Hello.', 'en-US'));
     await flush();
-    expect(timeline.slice(1)).toEqual(['audio close', `POST ${END_PATH}`]);
+    expect(timeline.slice(2)).toEqual(['audio close', `POST ${END_PATH}`]);
     expect(audioSocket.detached).toBe(true);
     expect(resultSocket.readyState).toBe(FakeSocket.OPEN);
     expect(session.getSnapshot().phase).toBe('stopping');
@@ -1255,7 +1265,7 @@ describe('RealtimeTranslationSession stop', () => {
     resultSocket.receive(result('transcript.final', 1, '마지막 문장.'));
     resultSocket.receive({ type: 'conversation.ended', data: {} });
     await stopped;
-    expect(timeline.slice(3)).toEqual(['result close']);
+    expect(timeline.slice(4)).toEqual(['result close']);
     expect(session.getSnapshot()).toMatchObject({ phase: 'ended', error: null, resultConnection: 'closed', audioConnection: 'closed' });
     expect(session.getSnapshot().rows.map((row) => row.source?.text)).toEqual(['안녕하세요.', '마지막 문장.']);
     expect(endRequests()).toHaveLength(1);
@@ -1383,12 +1393,76 @@ describe('Audio SDK requirement', () => {
     const fetchSpy = jest.spyOn(globalThis, 'fetch');
     expect(session.getSnapshot().audioSdkReady).toBe(false);
     await session.start({ sourceLanguage: 'ko-KR', targetLanguage: 'en-US', clientVad: true });
-    expect(prepare).toHaveBeenCalledWith(false);
-    expect(session.getSnapshot()).toMatchObject({ phase: 'recording', audioSdkReady: true, vad: { enabled: false, mode: 'disabled' } });
+    expect(prepare).toHaveBeenCalledWith(true);
+    expect(session.getSnapshot()).toMatchObject({ phase: 'recording', audioSdkReady: true, vad: { enabled: true, ready: true, mode: 'silero', gate: 'closed' } });
     const settingsCall = fetchSpy.mock.calls.find(([url]) => String(url).endsWith('/settings'));
-    expect(JSON.parse(String(settingsCall?.[1]?.body)).transcription.client_vad).toBe(false);
+    expect(JSON.parse(String(settingsCall?.[1]?.body)).transcription.client_vad).toBe(true);
     await session.stop();
     expect(session.getSnapshot().audioSdkReady).toBe(false);
+  });
+
+  it('starts without client VAD when it is turned off, and ignores gate events', async () => {
+    const { session, microphone } = createSession();
+    const prepare = jest.spyOn(microphone, 'prepare');
+    const fetchSpy = jest.spyOn(globalThis, 'fetch');
+    await session.start({ sourceLanguage: 'ko-KR', targetLanguage: 'en-US', clientVad: false });
+    expect(prepare).toHaveBeenCalledWith(false);
+    expect(session.getSnapshot()).toMatchObject({ phase: 'recording', vad: { enabled: false, mode: 'disabled' } });
+    const settingsCall = fetchSpy.mock.calls.find(([url]) => String(url).endsWith('/settings'));
+    expect(JSON.parse(String(settingsCall?.[1]?.body)).transcription.client_vad).toBe(false);
+    const audioSocket = FakeSocket.instances[1]!;
+    microphone.emitChunk('speech_gate_opened', 30);
+    await flush();
+    expect(audioSocket.sent.map((item) => (typeof item === 'string' ? describeStatus(item) : 'audio frame')))
+      .toEqual(['audio.status capturing', 'audio frame']);
+    expect(JSON.parse(audioSocket.sent[0] as string).vad).toEqual({ enabled: false });
+  });
+});
+
+describe('client VAD gate events', () => {
+  function sentStatuses(socket: FakeSocket) {
+    return socket.sent.map((item) => {
+      if (typeof item !== 'string') return 'audio frame';
+      const status = JSON.parse(item) as { boundary_sample: number; mic: { state: string }; vad: object };
+      return { sample: status.boundary_sample, state: status.mic.state, vad: status.vad };
+    });
+  }
+
+  it('sends each gate event before the audio of its chunk and skips empty chunks', async () => {
+    const { microphone, audioSocket } = await startSession(true);
+    microphone.emitChunk(undefined, 30);
+    microphone.emitChunk('speech_gate_opened', 30);
+    microphone.emitChunk(undefined, 30);
+    // The SDK can report the event on a chunk without audio.
+    microphone.emitChunk('speech_gate_closed', 0);
+    microphone.emitChunk(undefined, 30);
+    await flush();
+    expect(sentStatuses(audioSocket)).toEqual([
+      { sample: 0, state: 'capturing', vad: { enabled: true } },
+      'audio frame',
+      { sample: 320, state: 'capturing', vad: { enabled: true, event: 'speech_gate_opened' } },
+      'audio frame',
+      'audio frame',
+      { sample: 960, state: 'capturing', vad: { enabled: true, event: 'speech_gate_closed' } },
+      'audio frame',
+    ]);
+  });
+
+  it.each(['pause', 'stop'] as const)('closes an open gate before %s', async (action) => {
+    server.sendsEnded = false;
+    const { session, microphone, audioSocket } = await startSession(true);
+    microphone.emitChunk('speech_gate_opened', 30);
+    microphone.emitChunk(undefined, 30);
+    await flush();
+    const done = action === 'pause' ? session.pause() : session.stop();
+    await flush();
+    expect(sentStatuses(audioSocket).slice(-2)).toEqual([
+      { sample: 640, state: 'capturing', vad: { enabled: true, event: 'speech_gate_closed' } },
+      { sample: 640, state: action === 'pause' ? 'paused' : 'idle', vad: { enabled: true } },
+    ]);
+    expect(session.getSnapshot().vad.gate).toBe('closed');
+    if (action === 'stop') await jest.advanceTimersByTimeAsync(10_000);
+    await done;
   });
 
   it('rejects non-SDK capture before creating a conversation', async () => {
@@ -1455,6 +1529,22 @@ describe('Audio SDK denoise controls', () => {
     } });
     expect(microphone.capturing).toBe(true);
     expect(endRequests()).toHaveLength(0);
+  });
+
+  it('unlocks the switch and Start when the session ends during a denoise change', async () => {
+    const { session, microphone, audioSocket } = await startSession();
+    const changing = gate();
+    microphone.setDenoiseEnabled = async (enabled) => { await changing.opened; microphone.denoiseEnabled = enabled; return enabled; };
+    const toggling = session.setDenoiseEnabled(!session.getSnapshot().denoise.enabled);
+    expect(session.getSnapshot().denoise.updating).toBe(true);
+    audioSocket.serverClose(1000, 'conversation_ended');
+    await flush();
+    changing.open();
+    await toggling;
+
+    expect(session.getSnapshot()).toMatchObject({ ...ENDED_BY_SERVER, denoise: { updating: false } });
+    await session.start({ sourceLanguage: 'ko-KR', targetLanguage: 'en-US', clientVad: false });
+    expect(session.getSnapshot().phase).toBe('recording');
   });
 
   it('changes denoise while paused and preserves it for the next session', async () => {
