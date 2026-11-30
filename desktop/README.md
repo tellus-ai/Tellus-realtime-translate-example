@@ -81,8 +81,8 @@ The main process owns the whole session; the renderer only draws it.
 | Renderer | Language and VAD selection, Audio SDK status, Start/Pause/Resume/Stop, rendering the session snapshot pushed over IPC |
 
 - **Audio SDK.** `AudioEngine.init()` runs at app start and preloads the Silero VAD model. Each session requires
-  SDK capture with 16 kHz, 20 ms Opus frames at 64 kbps. The UI shows **Audio SDK: 사용 중 / 사용하지 않음**
-  from the configured audio processing mode, independently of capture readiness. Missing or failed SDK initialization is a session error before a
+  SDK capture with 16 kHz, 20 ms Opus frames at 64 kbps. The UI shows the **Audio SDK** status line (in use /
+  not in use) from the configured audio processing mode, independently of capture readiness. Missing or failed SDK initialization is a session error before a
   Conversation is created. Denoise defaults to off, matching the Tellus desktop app default. When it is
   on, it runs in `denoiseMode: 'close_talk'`: only sound close to the microphone passes, far sound becomes
   silence, and the delay grows by about 330 ms. The values are the engine defaults, written out in
@@ -332,21 +332,22 @@ npm run test:api-server
 npm run build
 ```
 
-`.npmrc`의 `install-links=true`로 `.sdk/platforms/desktop`의 SDK 0.3.15을 앱의 `node_modules`에 복사 설치한다. `.sdk/`는 setup이 관리하는 로컬 빌드 캐시이며 다른 SDK 버전이 들어 있으면 삭제 후 `npm run setup`을 다시 실행한다.
+With `install-links=true` in `.npmrc`, SDK 0.3.15 from `.sdk/platforms/desktop` is installed as a copy in the app's `node_modules`. `.sdk/` is a local build cache that setup manages. If it holds another SDK version, delete it and run `npm run setup` again.
 
-공개 테스트 서명 키를 신뢰하도록 빌드한 테스트 바이너리에서 다음 명령은 원격 API를 호출하지 않는다.
+With a test binary built to trust the public test signing key, these commands call no remote API.
 
 ```bash
 TELLUS_ENGINE_TEST_LICENSE=1 npm run test:engine-local
 TELLUS_ENGINE_TEST_LICENSE=1 npm run test:engine-local -- --mic
 ```
 
-기본 모드는 실제 SDK/NAPI SHA 일치, 로컬 permit 승인, 장치 접근 전 no-input 설정 거절과
-승인 폐기 후 start/resume 거절을 검증한다. `--mic`는 먼저 `npm run build`한 앱의 initializer로
-Silero를 preload하고 실제 16kHz Opus 캡처, pause/resume/stop 및 종료 후 callback 억제를 확인한다.
-CI(`.github/workflows/examples.yml`)는 엔진을 설치하지 않으므로 이 검사는 로컬에서 실행한다. CI는
-타입 검사·단위 테스트·미들웨어 테스트·빌드와, API 키가 `dist/`에 들어가지 않는지를 확인한다.
-테스트 키 바이너리는 배포하지 않는다.
+The default mode verifies that the real SDK and NAPI SHAs match, that a local permit is approved, that a
+no-input configuration is refused before the device is accessed, and that start and resume are refused after
+the approval is revoked. `--mic` first preloads Silero with the initializer of the app that `npm run build`
+built, then checks real 16 kHz Opus capture, pause/resume/stop, and that no callback fires after shutdown.
+CI (`.github/workflows/examples.yml`) does not install the engine, so run these checks locally. CI runs the
+type check, unit tests, middleware tests, and build, and checks that the API key is not in `dist/`.
+Do not distribute the test-key binary.
 
 After setup, verify real engine authorization against the endpoints in `.env`:
 
@@ -371,8 +372,8 @@ either one, sends PCM16 audio, and ends the Conversation in `finally`. Set `SMOK
 npm run test:live
 ```
 
-## 로컬 캡처 음성 다운로드
+## Downloading Captured Audio
 
-**Start → Stop → Download Audio** 순서로 SDK가 캡처한 음성을 `tellus-recording-<timestamp>.ogg` 파일로 저장합니다. Electron main이 `app.getPath('home')` 아래의 소문자 `download` 디렉토리(`~/download`)에 저장하며, 폴더가 없으면 생성하고 완료 후 경로를 표시합니다. 기존 파일을 덮어쓰지 않습니다. renderer는 파일 경로나 음성 데이터를 저장 IPC에 전달하지 않습니다.
+Press **Start → Stop → Download Audio** to save the audio that the SDK captured as a `tellus-recording-<timestamp>.ogg` file. The Electron main process saves it in the lowercase `download` directory under `app.getPath('home')` (`~/download`), creates the folder if it does not exist, and shows the path when it is done. It does not overwrite existing files. The renderer passes no file path or audio data to the save IPC.
 
-SDK의 기존 Opus 프레임을 Ogg 컨테이너에 담으며, Pause/Resume·재연결·denoise 변경 전후에 캡처한 음성을 유지합니다. 캡처하지 않은 시간은 생략하고, 오류로 종료된 세션의 음성도 다운로드할 수 있습니다. 녹음 데이터는 다음 Start 또는 앱 종료 시 메모리에서 지워지므로 새 세션 시작 전에 다운로드하세요.
+The file puts the existing Opus frames of the SDK in an Ogg container, and keeps the audio captured before and after Pause/Resume, reconnects, and denoise changes. Time that was not captured is left out. You can also download the audio of a session that ended with an error. The recording is cleared from memory on the next Start or when the app quits, so download it before you start a new session.
