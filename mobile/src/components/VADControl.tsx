@@ -1,35 +1,33 @@
 import { StyleSheet, Switch, Text, View } from 'react-native';
 import type { VadSnapshot } from '../audio/VADTypes';
 
-export function VADToggle({ enabled, disabled, audioSdkEnabled, onChange }: {
+export function VADToggle({ enabled, disabled, onChange }: {
   enabled: boolean;
   disabled: boolean;
-  audioSdkEnabled: boolean;
   onChange: (enabled: boolean) => void;
 }) {
-  const locked = disabled || audioSdkEnabled;
   return (
-    <View style={[styles.option, locked && styles.disabled]}>
+    <View style={[styles.option, disabled && styles.disabled]}>
       <View style={styles.copy}>
         <Text style={styles.label}>Voice Activity Detection</Text>
         <Text style={styles.description}>
-          {audioSdkEnabled ? 'Disabled while using audio-sdk' : enabled ? 'Use Silero client VAD' : 'Use server VAD'}
+          {enabled ? 'Use Silero client VAD' : 'Use server VAD'}
         </Text>
       </View>
       <Switch
         accessibilityLabel="Voice Activity Detection"
-        disabled={locked}
-        value={enabled && !audioSdkEnabled}
-        onValueChange={(value) => { if (!locked) onChange(value); }}
+        disabled={disabled}
+        value={enabled}
+        onValueChange={(value) => { if (!disabled) onChange(value); }}
       />
     </View>
   );
 }
 
-export function VADStatus({ snapshot, audioSdkEnabled }: { snapshot: VadSnapshot; audioSdkEnabled: boolean }) {
+export function VADStatus({ snapshot }: { snapshot: VadSnapshot }) {
   return (
     <Text style={styles.status}>
-      Client VAD: {snapshot.enabled && !audioSdkEnabled ? snapshot.mode : audioSdkEnabled ? 'Disabled (audio-sdk)' : 'Disabled'}
+      Client VAD: {snapshot.enabled ? `${snapshot.mode} · gate ${snapshot.gate}` : 'Disabled'}
     </Text>
   );
 }

@@ -40,7 +40,7 @@ const errors = [];
 const warnings = [];
 try {
   await build({ root, mode: 'engine-integration', define: {
-    'import.meta.env.VITE_ACCESS_TOKEN': JSON.stringify('test-access-token'),
+    'import.meta.env.VITE_API_KEY_CONFIGURED': JSON.stringify('true'),
     'import.meta.env.VITE_REALTIME_SPEECH_HTTP_URL': JSON.stringify(server.url),
     'import.meta.env.VITE_REALTIME_SPEECH_WS_URL': JSON.stringify(server.url.replace('http:', 'ws:')),
     'import.meta.env.VITE_TELLUS_DENOISE': JSON.stringify(String(streamModels)),
@@ -150,11 +150,12 @@ try {
   const appStatusStart = server.stats.statuses.length;
   await page.goto(server.url);
   await page.getByText('Audio SDK: 사용 중', { exact: true }).waitFor();
-  await page.getByText('Client VAD: Disabled (audio-sdk)', { exact: true }).waitFor();
+  await page.getByText('Client VAD: Disabled', { exact: true }).waitFor();
   const vadToggle = page.getByRole('checkbox', { name: 'Voice Activity Detection', exact: true });
-  assert.ok(await vadToggle.isDisabled());
-  assert.equal(await vadToggle.isChecked(), false);
-  await page.locator('.vad-option').click({ force: true });
+  // Client VAD is selected by default. This run turns it off so that every synthetic frame is sent.
+  assert.ok(await vadToggle.isEnabled());
+  assert.equal(await vadToggle.isChecked(), true);
+  await vadToggle.uncheck();
   assert.equal(await vadToggle.isChecked(), false);
   await page.screenshot({ path: resolve(temporary, 'sdk-enabled-idle.png') });
   await page.getByRole('button', { name: 'Start', exact: true }).click();
@@ -187,7 +188,7 @@ try {
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await page.getByText('Status: ended', { exact: true }).waitFor({ timeout: 10000 });
   await page.getByText('Audio SDK: 사용 중', { exact: true }).waitFor();
-  assert.ok(await vadToggle.isDisabled());
+  assert.ok(await vadToggle.isEnabled());
   assert.equal(await vadToggle.isChecked(), false);
   const stopped = server.stats.frames;
   await new Promise((resolve) => setTimeout(resolve, 200));
@@ -197,7 +198,7 @@ try {
   server.denyRenewal();
   await page.getByText('Status: error', { exact: true }).waitFor({ timeout: 5000 });
   await page.getByText('Audio SDK: 사용 중', { exact: true }).waitFor();
-  assert.ok(await vadToggle.isDisabled());
+  assert.ok(await vadToggle.isEnabled());
   assert.equal(await vadToggle.isChecked(), false);
   const invalidated = server.stats.frames;
   await new Promise((resolve) => setTimeout(resolve, 200));
@@ -212,7 +213,7 @@ try {
   assert.equal(server.stats.errors.length, 0);
   assert.deepEqual(errors, []);
   await build({ root, mode: 'engine-integration', define: {
-    'import.meta.env.VITE_ACCESS_TOKEN': JSON.stringify('test-access-token'),
+    'import.meta.env.VITE_API_KEY_CONFIGURED': JSON.stringify('true'),
     'import.meta.env.VITE_REALTIME_SPEECH_HTTP_URL': JSON.stringify(server.url),
     'import.meta.env.VITE_REALTIME_SPEECH_WS_URL': JSON.stringify(server.url.replace('http:', 'ws:')),
     'import.meta.env.VITE_TELLUS_AUDIO_SDK_ENABLED': JSON.stringify('false'),

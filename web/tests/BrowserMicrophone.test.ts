@@ -26,6 +26,17 @@ describe('browser SDK denoise', () => {
     expect(microphone.denoiseEnabled).toBe(true);
   });
 
+  it('starts with denoise off, in close_talk mode with the engine default settings written out', async () => {
+    const microphone = new BrowserMicrophone();
+    expect(microphone.denoiseEnabled).toBe(false);
+    await microphone.prepare(false);
+    expect(sdk.init).toHaveBeenCalledWith(expect.objectContaining({
+      denoiseEnabled: false,
+      denoiseMode: 'close_talk', closeTalkThresholdDb: 30, denoiseAttenuationLimitDb: 12,
+      closeTalkHoldMs: 250, closeTalkKeepGapDb: 4, closeTalkLevelMarginDb: 2, closeTalkLevelMinDbfs: -20,
+    }), expect.anything());
+  });
+
   it('changes the existing SDK capture and reads its applied state without restarting it', async () => {
     const microphone = new BrowserMicrophone();
     await microphone.prepare(false);
@@ -48,18 +59,26 @@ describe('browser SDK denoise', () => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('required browser Audio SDK', () => {
-  it('uses SDK capture with VAD disabled and no Silero model even when requested', async () => {
+  it('loads the VAD model and enables SDK VAD only when client VAD is requested', async () => {
     const microphone = new BrowserMicrophone();
     expect(microphone.audioSdkReady).toBe(false);
     await microphone.prepare(true);
-    expect(sdk.init).toHaveBeenCalledWith(
-      expect.objectContaining({ vadEnabled: false }),
-      expect.objectContaining({ encryptedModels: ['https://example.test/tellus-audio/models/fe-s16.temc'] }),
+    expect(sdk.init).toHaveBeenLastCalledWith(
+      expect.objectContaining({ vadEnabled: true }),
+      expect.objectContaining({ encryptedModels: [
+        'https://example.test/tellus-audio/models/denoise.temc',
+        'https://example.test/tellus-audio/models/vad.temc',
+      ] }),
     );
     expect(microphone.audioSdkReady).toBe(true);
+    await microphone.prepare(false);
+    expect(sdk.init).toHaveBeenLastCalledWith(
+      expect.objectContaining({ vadEnabled: false }),
+      expect.objectContaining({ encryptedModels: ['https://example.test/tellus-audio/models/denoise.temc'] }),
+    );
     await microphone.stop();
     expect(microphone.audioSdkReady).toBe(false);
-    expect(sdk.engine.dispose).toHaveBeenCalledOnce();
+    expect(sdk.engine.dispose).toHaveBeenCalledTimes(2);
   });
 
   it('reports initialization failure without enabling SDK capture', async () => {
