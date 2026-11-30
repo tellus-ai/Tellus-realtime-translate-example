@@ -8,7 +8,7 @@ import { test } from 'node:test';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const npmCli = process.env.npm_execpath || fileURLToPath(new URL('../lib/node_modules/npm/bin/npm-cli.js', `file://${process.execPath}`));
-const revision = 'ef1e14f5a61e977ff55d8fdf5a30a6b1bab4f709';
+const revision = '6484df074e767858918ab721d838fc14d9a13c0d';
 
 function fixture(t, platform) {
   const directory = mkdtempSync(join(tmpdir(), `tellus-${platform}-sdk-setup-`));
