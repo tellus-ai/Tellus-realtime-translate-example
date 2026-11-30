@@ -20,32 +20,32 @@ the Vite server for web and desktop, the Expo (Metro) server for mobile, and a s
 access token that the server gets for it; see
 [Base URLs and authentication](#base-urls-and-authentication).
 
-## 플랫폼별 SDK 설치
+## Installing the platform SDKs
 
-각 예제는 `npm run setup`으로 필요한 플랫폼 SDK와 엔진을 설치합니다. 모든 예제가 SDK **0.3.15**와 엔진 **0.4.15**를 사용합니다. Node.js 24와 Git이 필요하고, Flutter 예제에는 Flutter도 필요합니다. 별도 SDK 저장소나 엔진 소스를 직접 준비할 필요가 없습니다.
+Each example installs the platform SDK and the engine it needs with `npm run setup`. All examples use SDK **0.3.15** and engine **0.4.15**. You need Node.js 24 and Git, and the Flutter example also needs Flutter. You do not have to prepare a separate SDK repository or the engine source yourself.
 
-| 예제 | 설치 패키지 |
+| Example | Installed package |
 | --- | --- |
-| 웹 | `@tellus-ai/audio-sdk-web` |
-| 모바일 | `@tellus-ai/audio-sdk-mobile` |
-| Flutter | Flutter plugin `tellus_audio_sdk` (SDK 저장소의 `platforms/flutter`) |
-| 데스크톱 | `@tellus-ai/audio-sdk-desktop` |
+| Web | `@tellus-ai/audio-sdk-web` |
+| Mobile | `@tellus-ai/audio-sdk-mobile` |
+| Flutter | Flutter plugin `tellus_audio_sdk` (`platforms/flutter` in the SDK repository) |
+| Desktop | `@tellus-ai/audio-sdk-desktop` |
 
-각 예제 폴더에서 실행합니다.
+Run these commands in each example folder.
 
 ```sh
 cp .env.example .env
-# .env에 TELLUS_AUDIO_ENGINE_TOKEN과 API_KEY를 각각 설정합니다.
+# Set both TELLUS_AUDIO_ENGINE_TOKEN and API_KEY in .env.
 npm run setup
 ```
 
-setup은 공개 SDK 저장소의 `v0.3.15`를 각 예제 내부의 `.sdk/`에 내려받고 `scripts/audio-sdk-release.json`의 고정 커밋을 검증한 뒤 JavaScript 패키지를 빌드합니다. `.npmrc`의 `install-links=true`로 해당 플랫폼 패키지를 `node_modules`에 복사하고, 설치 토큰과 같은 환경의 다운로드 서버에서 엔진·checksum·암호화 모델을 준비합니다. Web은 브라우저 자산도 복사합니다. Flutter는 `node_modules`에 복사하지 않고 `.sdk/platforms/flutter`를 `pubspec.yaml`의 path 의존성으로 사용하며, 그 폴더에 엔진을 설치한 뒤 `flutter pub get`을 실행합니다. Rust 빌드나 GitHub 인증은 필요하지 않습니다.
+Setup downloads `v0.3.15` of the public SDK repository into `.sdk/` inside each example, verifies the commit pinned in `scripts/audio-sdk-release.json`, and builds the JavaScript packages. With `install-links=true` in `.npmrc`, it copies the platform package into `node_modules`, and it gets the engine, its checksum, and the encrypted models from the download server of the same environment as the install token. Web also copies the browser assets. Flutter does not copy anything into `node_modules`: it uses `.sdk/platforms/flutter` as a path dependency in `pubspec.yaml`, installs the engine into that folder, and then runs `flutter pub get`. No Rust build or GitHub authentication is needed.
 
-`TELLUS_AUDIO_DOWNLOAD_BASE_URL`은 설치 토큰의 환경과 같아야 합니다. 다운로드 서버에 대상 엔진과 checksum이 게시되고 해당 플랫폼이 허용되어 있어야 setup이 완료됩니다. Web은 `wasm32-emscripten` archive와 checksum을 사용합니다. `.sdk/`는 Git에서 제외하며, 버전을 변경할 때는 네 예제의 `scripts/audio-sdk-release.json`과 웹·모바일·데스크톱 예제의 lockfile을 함께 갱신합니다.
+`TELLUS_AUDIO_DOWNLOAD_BASE_URL` must be in the same environment as the install token. Setup finishes only when the download server has published the target engine and its checksum and allows the platform. Web uses the `wasm32-emscripten` archive and its checksum. `.sdk/` is excluded from Git. To change the version, update `scripts/audio-sdk-release.json` in all four examples and the lockfiles of the web, mobile, and desktop examples together.
 
-설치 회귀 검증은 저장소 루트에서 `node --test tests/setup-sdk.test.mjs`로 실행합니다. 앱 검증은 Web·Mobile·Flutter의 `npm run verify:pre-commit`, Desktop의 `npm run typecheck && npm test && npm run build`를 각각 사용합니다.
+Run the install regression test from the repository root with `node --test tests/setup-sdk.test.mjs`. To verify the apps, use `npm run verify:pre-commit` for Web, Mobile, and Flutter, and `npm run typecheck && npm test && npm run build` for Desktop.
 
-CI는 `.github/workflows/examples.yml` 하나입니다. secret 없이 모든 PR과 `main`·`v2` push에서 실행합니다. 설치 회귀 테스트와, 웹·모바일·데스크톱 예제 각각의 고정 SDK 준비·타입 검사·단위 테스트·빌드, Flutter 예제의 고정 SDK 준비·`flutter analyze`·`flutter test`·스크립트 테스트를 돌리고, 표지용 키로 API 키가 앱(웹 bundle, Expo 설정, 데스크톱 `dist/`, Flutter `.dart-defines.json`)에 들어가지 않는지 확인합니다. 엔진 설치는 설치 토큰이 필요하므로 CI는 SDK의 JavaScript 패키지와 Flutter plugin의 Dart 패키지만 사용합니다. 실제 엔진을 쓰는 검증(시뮬레이터·에뮬레이터 probe, Flutter integration test, 데스크톱 엔진 smoke)은 각 예제 README의 명령으로 로컬에서 실행합니다.
+CI is a single workflow, `.github/workflows/examples.yml`. It runs without secrets on every PR and on every push to `main` and `v2`. It runs the install regression test; the pinned SDK setup, type check, unit tests, and build of each of the web, mobile, and desktop examples; and the pinned SDK setup, `flutter analyze`, `flutter test`, and script tests of the Flutter example. With a sentinel key it also checks that the API key does not end up in any app (the web bundle, the Expo config, the desktop `dist/`, and the Flutter `.dart-defines.json`). Installing the engine needs an install token, so CI uses only the JavaScript packages of the SDK and the Dart package of the Flutter plugin. The checks that use the real engine (the simulator and emulator probes, the Flutter integration test, and the desktop engine smoke test) run locally with the commands in each example's README.
 
 ## API contract
 
@@ -183,7 +183,7 @@ exception: it answers without the envelope, and reports an error as
 `{"detail": "<text>"}`.
 
 ```json
-{"statusCode": "404", "message": ["Conversation not found.", "대화를 찾을 수 없습니다."], "data": {}}
+{"statusCode": "404", "message": ["Conversation not found.", "<the same message in Korean>"], "data": {}}
 ```
 
 The same rules apply to every endpoint. The response has no `Retry-After`
@@ -262,7 +262,7 @@ Request:
 | `transcription.sample_rate` | no | `16000`. |
 | `transcription.num_channels` | no | `1`. |
 | `transcription.speech_end_detection` | no | `max_delay_ms` (`500..3000`, default `2000`), `finalization_bias` (`-1.0..1.0`, default `-0.5`), `finalization_speed_level` (`0..3`, default `0`). |
-| `terminology`, `name_dictionary` | no | Your own terms and proper nouns for this Conversation, for example `[{"ko-KR": ["교류"], "en-US": ["AC", "alternating current"]}]`. |
+| `terminology`, `name_dictionary` | no | Your own terms and proper nouns for this Conversation, for example `[{"de-DE": ["Wechselstrom"], "en-US": ["AC", "alternating current"]}]`. |
 | `terminology_category_ids`, `name_dictionary_category_ids` | no | Categories of the company dictionary managed in the console, by ID (`GET /v1/terminology/category`). A `/v1` Conversation reads only the categories selected here. |
 | `transcription.terminology_languages`, `transcription.name_dictionary_languages` | no | The Conversation languages whose dictionary expressions go to speech recognition. Omitted or `[]` sends none; translation always uses every language of an entry. |
 
@@ -400,8 +400,8 @@ Shape of `data` in a successful response:
   "utterances": [
     {
       "order_seq": 0,
-      "transcript": "안녕하세요.",
-      "source_language": "ko-KR",
+      "transcript": "Hola.",
+      "source_language": "es-ES",
       "speaker_id": "1",
       "start_ms": 1000,
       "end_ms": 2000,
@@ -412,8 +412,8 @@ Shape of `data` in a successful response:
     },
     {
       "order_seq": 1,
-      "transcript": "반갑습니다.",
-      "source_language": "ko-KR",
+      "transcript": "Mucho gusto.",
+      "source_language": "es-ES",
       "speaker_id": "1",
       "start_ms": 2400,
       "end_ms": 3100,
@@ -498,7 +498,7 @@ preview of that `order_seq` as a whole:
     "conversation_id": "conversation-1",
     "order_seq": 2,
     "utterances": [
-      { "transcript": "네 그럼 다음 안건으로", "source_language": "ko-KR", "speaker_id": "1", "start_ms": 1352, "end_ms": 3100 },
+      { "transcript": "Bueno, entonces pasemos al", "source_language": "es-ES", "speaker_id": "1", "start_ms": 1352, "end_ms": 3100 },
       { "transcript": "Let's check", "source_language": "en-US", "speaker_id": "1", "start_ms": 3160, "end_ms": 3900 }
     ]
   }
@@ -514,7 +514,7 @@ arrive in one message:
   "data": {
     "conversation_id": "conversation-1",
     "utterances": [
-      { "order_seq": 2, "transcript": "네 그럼 다음 안건으로 넘어가겠습니다", "source_language": "ko-KR", "speaker_id": "1", "start_ms": 1352, "end_ms": 4212 },
+      { "order_seq": 2, "transcript": "Bueno, entonces pasemos al siguiente punto", "source_language": "es-ES", "speaker_id": "1", "start_ms": 1352, "end_ms": 4212 },
       { "order_seq": 3, "transcript": "Let's check the budget first.", "source_language": "en-US", "speaker_id": "1", "start_ms": 4260, "end_ms": 6100 }
     ]
   }
@@ -530,7 +530,7 @@ translation:
   "data": {
     "conversation_id": "conversation-1",
     "translations": [
-      { "order_seq": 2, "translation": "Then let's move on to the next item.", "source_language": "ko-KR", "target_language": "en-US", "speaker_id": "1", "start_ms": 1352, "end_ms": 4212 }
+      { "order_seq": 2, "translation": "Then let's move on to the next item.", "source_language": "es-ES", "target_language": "en-US", "speaker_id": "1", "start_ms": 1352, "end_ms": 4212 }
     ]
   }
 }
