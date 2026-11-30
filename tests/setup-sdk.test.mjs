@@ -8,7 +8,7 @@ import { test } from 'node:test';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const npmCli = process.env.npm_execpath || fileURLToPath(new URL('../lib/node_modules/npm/bin/npm-cli.js', `file://${process.execPath}`));
-const revision = 'd57fed1bddc1ced5c2aeef0a41dfd34d6385c4a4';
+const revision = 'ef1e14f5a61e977ff55d8fdf5a30a6b1bab4f709';
 
 function fixture(t, platform) {
   const directory = mkdtempSync(join(tmpdir(), `tellus-${platform}-sdk-setup-`));
@@ -18,10 +18,10 @@ function fixture(t, platform) {
   mkdirSync(source);
   mkdirSync(app);
   const sdkPackage = `@tellus-ai/audio-sdk-${platform}`;
-  const sdkManifest = { name: sdkPackage, version: '0.3.13', scripts: { postinstall: 'node dist/installer/install-binary-cli.js' } };
+  const sdkManifest = { name: sdkPackage, version: '0.3.15', scripts: { postinstall: 'node dist/installer/install-binary-cli.js' } };
   const sdkPath = `platforms/${platform}`;
-  writeFileSync(join(source, 'package.json'), JSON.stringify({ name: 'sdk-fixture', version: '0.3.13', scripts: { build: 'node build.cjs' } }));
-  writeFileSync(join(source, 'package-lock.json'), JSON.stringify({ name: 'sdk-fixture', version: '0.3.13', lockfileVersion: 3, packages: { '': { name: 'sdk-fixture', version: '0.3.13' } } }));
+  writeFileSync(join(source, 'package.json'), JSON.stringify({ name: 'sdk-fixture', version: '0.3.15', scripts: { build: 'node build.cjs' } }));
+  writeFileSync(join(source, 'package-lock.json'), JSON.stringify({ name: 'sdk-fixture', version: '0.3.15', lockfileVersion: 3, packages: { '': { name: 'sdk-fixture', version: '0.3.15' } } }));
   writeFileSync(join(source, 'build.cjs'), `
 const { mkdirSync, writeFileSync } = require('node:fs');
 if (process.env.FAIL_SDK_BUILD) process.exit(7);
@@ -31,12 +31,12 @@ writeFileSync('${sdkPath}/dist/installer/install-binary-cli.js', "require('node:
 writeFileSync('${sdkPath}/dist/installer/check-binary-cli.js', "if (!require('node:fs').existsSync(require('node:path').join(__dirname, '../../engine-ready'))) process.exit(9);");
 `);
   const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
-  for (const args of [['init', '-q'], ['add', '.'], ['-c', 'user.name=Setup Test', '-c', 'user.email=setup@example.invalid', 'commit', '-qm', 'SDK fixture'], ['tag', 'v0.3.13']]) {
+  for (const args of [['init', '-q'], ['add', '.'], ['-c', 'user.name=Setup Test', '-c', 'user.email=setup@example.invalid', 'commit', '-qm', 'SDK fixture'], ['tag', 'v0.3.15']]) {
     execFileSync('git', args, { cwd: source, env: gitEnv });
   }
   const fixtureRevision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: source, encoding: 'utf8' }).trim();
   cpSync(join(repository, platform, 'scripts'), join(app, 'scripts'), { recursive: true });
-  writeFileSync(join(app, 'scripts/audio-sdk-release.json'), JSON.stringify({ sdkVersion: '0.3.13', sdkRevision: fixtureRevision }));
+  writeFileSync(join(app, 'scripts/audio-sdk-release.json'), JSON.stringify({ sdkVersion: '0.3.15', sdkRevision: fixtureRevision }));
   // The npm examples install the SDK package from .sdk into node_modules. The Flutter example uses
   // .sdk/platforms/flutter in place (a path dependency in pubspec.yaml) and ends with
   // `flutter pub get`, for which a stand-in is put on PATH.
@@ -52,7 +52,7 @@ writeFileSync('${sdkPath}/dist/installer/check-binary-cli.js', "if (!require('no
     const dependency = productionManifest.dependencies[sdkPackage];
     const manifest = { name: 'example-fixture', version: '1.0.0', type: 'module', scripts: { setup: 'node scripts/setup.mjs', 'prepare:engine': 'node scripts/prepare-engine-assets.mjs' }, dependencies: { [sdkPackage]: dependency } };
     writeFileSync(join(app, 'package.json'), JSON.stringify(manifest));
-    writeFileSync(join(app, 'package-lock.json'), JSON.stringify({ name: manifest.name, version: manifest.version, lockfileVersion: 3, packages: { '': manifest, [`node_modules/${sdkPackage}`]: { version: '0.3.13', resolved: dependency, hasInstallScript: true } } }));
+    writeFileSync(join(app, 'package-lock.json'), JSON.stringify({ name: manifest.name, version: manifest.version, lockfileVersion: 3, packages: { '': manifest, [`node_modules/${sdkPackage}`]: { version: '0.3.15', resolved: dependency, hasInstallScript: true } } }));
     writeFileSync(join(app, '.npmrc'), 'install-links=true\n');
     writeFileSync(join(app, 'scripts/prepare-engine-assets.mjs'), `import { existsSync, writeFileSync } from 'node:fs';
 if (!existsSync('node_modules/${sdkPackage}/engine-ready')) process.exit(9);
@@ -83,7 +83,7 @@ for (const platform of ['web', 'mobile', 'desktop', 'flutter']) {
     const result = run();
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const installed = JSON.parse(readFileSync(join(sdkRoot, 'package.json'), 'utf8'));
-    assert.equal(installed.version, '0.3.13');
+    assert.equal(installed.version, '0.3.15');
     assert.ok(existsSync(join(sdkRoot, 'engine-ready')));
     if (platform === 'web') assert.ok(existsSync(join(app, 'web-assets-ready')));
     if (platform === 'flutter') assert.equal(readFileSync(linked, 'utf8'), 'pub get\n');
@@ -93,7 +93,7 @@ for (const platform of ['web', 'mobile', 'desktop', 'flutter']) {
 
   test(`${platform}: setup rejects a different SDK revision before installing app dependencies`, t => {
     const { app, linked, run } = fixture(t, platform);
-    writeFileSync(join(app, 'scripts/audio-sdk-release.json'), JSON.stringify({ sdkVersion: '0.3.13', sdkRevision: '0'.repeat(40) }));
+    writeFileSync(join(app, 'scripts/audio-sdk-release.json'), JSON.stringify({ sdkVersion: '0.3.15', sdkRevision: '0'.repeat(40) }));
     const result = run();
     assert.equal(result.status, 1);
     assert.match(result.stderr, /SDK revision mismatch/);
@@ -123,7 +123,7 @@ for (const platform of ['web', 'mobile', 'desktop']) {
     assert.equal(manifest.dependencies[name], `file:.sdk/platforms/${platform}`);
     assert.equal(lock.packages[''].dependencies[name], manifest.dependencies[name]);
     assert.equal(lock.packages[`node_modules/${name}`].resolved, manifest.dependencies[name]);
-    assert.equal(lock.packages[`node_modules/${name}`].version, '0.3.13');
-    assert.deepEqual(JSON.parse(readFileSync(join(repository, platform, 'scripts/audio-sdk-release.json'), 'utf8')), { sdkVersion: '0.3.13', sdkRevision: revision });
+    assert.equal(lock.packages[`node_modules/${name}`].version, '0.3.15');
+    assert.deepEqual(JSON.parse(readFileSync(join(repository, platform, 'scripts/audio-sdk-release.json'), 'utf8')), { sdkVersion: '0.3.15', sdkRevision: revision });
   });
 }

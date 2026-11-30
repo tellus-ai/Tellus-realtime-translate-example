@@ -22,7 +22,7 @@ access token that the server gets for it; see
 
 ## 플랫폼별 SDK 설치
 
-각 예제는 `npm run setup`으로 필요한 플랫폼 SDK와 엔진을 설치합니다. web·mobile·desktop 예제는 SDK **0.3.13**과 엔진 **0.4.13**을, Flutter 예제는 SDK **0.3.15**와 엔진 **0.4.15**를 사용합니다(Flutter 플러그인이 들어간 SDK 릴리스 전까지 Flutter setup·CI는 실패합니다). Node.js 24와 Git이 필요하고, Flutter 예제에는 Flutter도 필요합니다. 별도 SDK 저장소나 엔진 소스를 직접 준비할 필요가 없습니다.
+각 예제는 `npm run setup`으로 필요한 플랫폼 SDK와 엔진을 설치합니다. 모든 예제가 SDK **0.3.15**와 엔진 **0.4.15**를 사용합니다. Node.js 24와 Git이 필요하고, Flutter 예제에는 Flutter도 필요합니다. 별도 SDK 저장소나 엔진 소스를 직접 준비할 필요가 없습니다.
 
 | 예제 | 설치 패키지 |
 | --- | --- |
