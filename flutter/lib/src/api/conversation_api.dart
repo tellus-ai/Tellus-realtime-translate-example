@@ -62,12 +62,18 @@ Future<void> saveInterpretationSettings(
   );
 }
 
-/// Asks this example's server for an access token that opens the WebSockets of one Conversation.
-/// The token is the only credential the app ever holds.
-Future<IssuedAccessToken> issueAccessToken(RealtimeEndpoints endpoints, String conversationId, {http.Client? client}) async {
+/// Asks this example's server for an access token that opens the WebSockets of one Conversation,
+/// or of one Broadcast with [sessionKind] `broadcast`. The token is the only credential the app
+/// ever holds.
+Future<IssuedAccessToken> issueAccessToken(
+  RealtimeEndpoints endpoints,
+  String sessionId, {
+  String sessionKind = 'conversation',
+  http.Client? client,
+}) async {
   final response = await postJson(
     '${endpoints.apiBaseUrl}/v1/access-tokens',
-    body: {'session_kind': 'conversation', 'session_id': conversationId},
+    body: {'session_kind': sessionKind, 'session_id': sessionId},
     // Issuing again is harmless: a token is not stored on the server.
     retryNetworkFailure: true,
     client: client,

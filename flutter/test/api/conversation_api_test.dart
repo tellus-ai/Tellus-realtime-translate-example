@@ -68,6 +68,13 @@ void main() {
       expect(sent.single.headers, exampleHeaders);
     });
 
+    test('asks for an access token of one Broadcast with its session kind', () async {
+      final client = answering(201, {'access_token': 'tl_at_1', 'expires_at_ms': 1000});
+      await SessionAccessTokens(endpoints, 'b1', sessionKind: 'broadcast', client: client).get();
+
+      expect(jsonDecode(sent.single.body), {'session_kind': 'broadcast', 'session_id': 'b1'});
+    });
+
     test('reports the detail of an access token error and rejects an answer without a token', () async {
       await expectLater(
         issueAccessToken(endpoints, 'c1', client: answering(410, {'detail': 'Session has already ended'})),
@@ -292,15 +299,15 @@ void main() {
       }
     });
 
-    group('ConversationAccessTokens', () {
+    group('SessionAccessTokens', () {
       const lifetime = Duration(minutes: 15);
       final start = DateTime.utc(2026);
 
       /// The tokens and the server share the fake clock.
-      (ConversationAccessTokens, Object Function(String token)) tokensAt(FakeAsync async) {
+      (SessionAccessTokens, Object Function(String token)) tokensAt(FakeAsync async) {
         DateTime now() => start.add(async.elapsed);
         return (
-          ConversationAccessTokens(endpoints, 'c1', client: client, now: now),
+          SessionAccessTokens(endpoints, 'c1', client: client, now: now),
           (token) => (201, {'access_token': token, 'expires_at_ms': now().add(lifetime).millisecondsSinceEpoch}),
         );
       }

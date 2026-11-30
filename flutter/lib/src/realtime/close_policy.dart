@@ -50,7 +50,7 @@ const reconnectDelaysMs = [1000, 2000, 5000, 10000, 30000];
 // reset the backoff.
 const stableConnectionMs = 30000;
 
-const _endedReasons = {'conversation_ended', 'conversation_not_found'};
+const _endedReasons = {'conversation_ended', 'conversation_not_found', 'broadcast_ended', 'broadcast_not_found'};
 // A newer connection for the same Conversation took over this socket.
 const _replacedMessages = {
   'audio_connection_replaced': 'Another device or tab took over the audio of this Conversation.',

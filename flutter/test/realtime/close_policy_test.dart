@@ -33,7 +33,7 @@ void main() {
       expect(decide(1000), ended(null));
     });
 
-    for (final reason in ['conversation_ended', 'conversation_not_found']) {
+    for (final reason in ['conversation_ended', 'conversation_not_found', 'broadcast_ended', 'broadcast_not_found']) {
       test('treats 1008 $reason as ended', () {
         expect(decide(1008, reason: reason), ended(reason));
       });

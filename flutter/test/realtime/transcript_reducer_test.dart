@@ -15,7 +15,7 @@ ResultEvent event({
   String? targetLanguage,
 }) {
   return ResultEvent(
-    conversationId: 'c1',
+    sessionId: 'c1',
     eventType: type,
     orderSeq: orderSeq,
     text: text,

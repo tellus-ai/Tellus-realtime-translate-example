@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:tellus_audio_sdk/tellus_audio_sdk.dart';
@@ -9,6 +8,7 @@ import '../api/conversation_api.dart';
 import '../api/http_client.dart';
 import '../audio/native_microphone.dart';
 import '../audio/ogg_opus_recording.dart';
+import 'audio_uplink.dart';
 import 'close_policy.dart';
 import 'realtime_socket.dart';
 import 'result_parser.dart';
@@ -63,7 +63,7 @@ class RealtimeTranslationSession {
   final _recording = OggOpusRecording();
   final _sockets = <SocketKind, RealtimeSocket>{};
   // The app has no API key: both sockets open with an access token from this example's server.
-  ConversationAccessTokens? _accessTokens;
+  SessionAccessTokens? _accessTokens;
   // The server explains an error close with a `system.error` just before it.
   final _lastSocketError = <SocketKind, SystemError>{};
   final _pendingOpen = <SocketKind, _PendingOpen>{};
@@ -79,11 +79,8 @@ class RealtimeTranslationSession {
   // The `POST /end` that a failure started and that is still running. `stop()` waits for it.
   Future<void>? _pendingEnd;
   int _generation = 0;
-  int _sampleCursor = 0;
-  // `client_vad` of the current Conversation, and whether the app's speech gate is open.
-  bool _clientVad = false;
-  bool _vadGateOpen = false;
-  int _statusSequence = 0;
+  // `audio.status` and the speech gate events of the current Conversation, with its `client_vad`.
+  AudioUplink _uplink = AudioUplink(clientVad: false);
   bool _desiredPaused = false;
   Future<void> _lifecycleQueue = Future.value();
   bool _acceptingAudio = false;
@@ -158,10 +155,7 @@ class RealtimeTranslationSession {
     _recording.reset();
     _reconnectAttempt = 0;
     _microphoneRestartedAt = null;
-    _sampleCursor = 0;
-    _statusSequence = 0;
-    _clientVad = input.clientVad;
-    _vadGateOpen = false;
+    _uplink = AudioUplink(clientVad: input.clientVad);
     _desiredPaused = false;
     _acceptingAudio = false;
     _update(
@@ -203,7 +197,7 @@ class RealtimeTranslationSession {
       );
       if (generation != _generation) return;
       _update(phase: SessionPhase.connecting);
-      _accessTokens = ConversationAccessTokens(_endpoints, conversationId, client: _httpClient, now: _now);
+      _accessTokens = SessionAccessTokens(_endpoints, conversationId, client: _httpClient, now: _now);
       final accessToken = await _currentAccessToken();
       if (generation != _generation) return;
       // The server accepts the sockets in either order. Result goes first here, so that it is
@@ -212,7 +206,7 @@ class RealtimeTranslationSession {
       if (!await _openSocket(SocketKind.result, conversationId, accessToken) || generation != _generation) return;
       if (!await _openSocket(SocketKind.audio, conversationId, accessToken) || generation != _generation) return;
       // A new `/v1/audio` socket counts samples from 0.
-      _sampleCursor = 0;
+      _uplink.restart();
       _sendAudioStatus('capturing');
       _update(phase: SessionPhase.recording);
       _acceptingAudio = true;
@@ -548,8 +542,7 @@ class RealtimeTranslationSession {
       if (superseded()) return;
       _reconnectPreparation = null;
       // A new `/v1/audio` socket counts samples from 0 again, with a closed speech gate.
-      _sampleCursor = 0;
-      _vadGateOpen = false;
+      _uplink.restart();
       if (!await _openSocket(SocketKind.audio, conversationId, accessToken)) return;
       await _resumeAudio(generation);
     }
@@ -603,41 +596,14 @@ class RealtimeTranslationSession {
     if (!_acceptingAudio || (phase != SessionPhase.recording && phase != SessionPhase.stopping)) return;
     final socket = _sockets[SocketKind.audio];
     if (socket == null || !socket.isOpen) return;
-    // The gate event applies at the first sample of this chunk, so it goes out before the audio.
-    final event = chunk.gateEvent;
-    if (_clientVad && (event == 'speech_gate_opened' || event == 'speech_gate_closed')) {
-      _vadGateOpen = event == 'speech_gate_opened';
-      _sendAudioStatus('capturing', event: event);
-    }
-    if (chunk.data.isEmpty) return;
-    socket.sendBytes(chunk.data);
-    _sampleCursor += chunk.sampleCount;
+    _uplink.sendChunk(socket, chunk);
   }
 
-  /// `mic.state` is `capturing`, `paused` or `idle`. `boundary_sample` is the number of samples
-  /// sent on this socket so far.
   /// Ends an utterance the app's speech gate left open, before audio stops for Pause or Stop.
-  void _closeVadGate() {
-    if (!_clientVad || !_vadGateOpen) return;
-    _vadGateOpen = false;
-    _sendAudioStatus('capturing', event: 'speech_gate_closed');
-  }
+  void _closeVadGate() => _uplink.closeGate(_sockets[SocketKind.audio]);
 
-  void _sendAudioStatus(String state, {String? event}) {
-    final socket = _sockets[SocketKind.audio];
-    if (socket == null || !socket.isOpen) return;
-    _statusSequence += 1;
-    socket.send(
-      jsonEncode({
-        'type': 'audio.status',
-        'version': 1,
-        'status_seq': _statusSequence,
-        'boundary_sample': _sampleCursor,
-        'mic': {'state': state},
-        'vad': {'enabled': _clientVad, 'event': ?event},
-      }),
-    );
-  }
+  /// `mic.state` is `capturing`, `paused` or `idle`.
+  void _sendAudioStatus(String state) => _uplink.sendStatus(_sockets[SocketKind.audio], state);
 
   /// The engine lost its approval on `/v1/audio`, or never got it.
   void _handleAuthorizationError(Object error) {
