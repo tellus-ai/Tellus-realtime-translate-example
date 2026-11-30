@@ -105,14 +105,15 @@ the place of your backend. None of them holds the API key:
 
 The development server forwards exactly four calls (create, settings, access
 token, end) and nothing else the key could do, and only from this computer
-(loopback). A simulator, an emulator, and an Android device behind
+(loopback). The Flutter example also forwards the create and end calls of its
+broadcast caption mode (`POST /v1/broadcasts` and `/v1/broadcasts/{id}/end`). A simulator, an emulator, and an Android device behind
 `adb reverse` come in through loopback; list other devices, such as a phone on
 Wi-Fi, in `TELLUS_EXAMPLE_API_CLIENTS`. Beyond that address check the server
 does not know who is calling it. A real backend checks its own login first. A build
 that does not run against the development server (the static web `dist/`, a
 packaged desktop app, a mobile build without Metro, a Flutter build without its
 Node server) cannot start a session until
-it is pointed at a backend that provides the same four routes; see each
+it is pointed at a backend that provides the same routes; see each
 example's README.
 
 ### Conversation flow
