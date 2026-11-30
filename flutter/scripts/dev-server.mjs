@@ -1,5 +1,6 @@
 // This example's development server: what Metro is for the Expo example. It runs on the Mac, holds
-// the API key for the app's four Conversation calls, and saves downloaded recordings in ~/download.
+// the API key for the app's Conversation and Broadcast calls, and saves downloaded recordings in
+// ~/download.
 //
 //   node scripts/dev-server.mjs      (`npm start` runs the same server next to `flutter run`)
 import { createServer } from 'node:http';

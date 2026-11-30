@@ -1,6 +1,7 @@
 // Runs in this example's development server (scripts/dev-server.mjs) on the Mac, not in the app. It
 // holds the API key, so the key is not part of the app: the app calls these routes, and what it
-// gets back for the WebSockets is an access token that opens one Conversation for 15 minutes.
+// gets back for the WebSockets is an access token that opens one Conversation or one Broadcast for
+// 15 minutes.
 //
 // This is the part to replace with your own backend. It does not know who the caller is; a real
 // backend decides that first, for example from its own login session. The server listens on the
@@ -10,14 +11,18 @@
 const { isIP } = require('node:net');
 
 const PREFIX = '/__tellus/api';
-// A Conversation ID is a UUID. The narrow pattern also keeps `.` and `..` segments, which would
-// make the forwarded URL point at another route, out of the path.
+// A Conversation or Broadcast ID is a UUID. The narrow pattern also keeps `.` and `..` segments,
+// which would make the forwarded URL point at another route, out of the path.
 const ID = '[A-Za-z0-9_-]{1,128}';
-// The only calls the app needs. Everything else the API key can do stays out of reach.
+// The only calls the app needs. Everything else the API key can do stays out of reach. An access
+// token request names its session kind (`conversation` or `broadcast`) in the body.
 const ROUTES = [
   /^\/v1\/conversations$/,
   new RegExp(`^/v1/conversations/${ID}/settings$`),
   new RegExp(`^/v1/conversations/${ID}/end$`),
+  /^\/v1\/broadcasts$/,
+  new RegExp(`^/v1/broadcasts/${ID}/settings$`),
+  new RegExp(`^/v1/broadcasts/${ID}/end$`),
   /^\/v1\/access-tokens$/,
 ];
 // The largest settings body that Tellus accepts.
@@ -51,7 +56,7 @@ function isOwnPage(origin, host) {
 }
 
 function warnRefusedClient(address) {
-  console.warn(`[tellus] Refused a Conversation API call from ${address}. To allow that device, add the address `
+  console.warn(`[tellus] Refused a Tellus API call from ${address}. To allow that device, add the address `
     + 'to TELLUS_EXAMPLE_API_CLIENTS in flutter/.env and restart the development server.');
 }
 

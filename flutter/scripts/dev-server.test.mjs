@@ -55,6 +55,7 @@ test('answers 404 for every other path', async t => {
     ['GET', '/__tellus'],
     ['POST', '/v1/conversations'],
     ['POST', '/__tellus/api/v1/terminology'],
+    ['POST', '/__tellus/api/v1/broadcasts/b-1/results/en-US'],
     ['POST', '/__tellus/recording/tellus-recording-test.ogg'],
   ]) {
     const response = await fetch(app + path, { method, headers: CALLER });
