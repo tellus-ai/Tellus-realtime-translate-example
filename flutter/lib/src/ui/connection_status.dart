@@ -14,11 +14,24 @@ class ConnectionStatusChips extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(top: 10),
-      child: Wrap(spacing: 8, runSpacing: 8, children: [_chip('Result', result), _chip('Audio', audio)]),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [ConnectionChip(label: 'Result', status: result), ConnectionChip(label: 'Audio', status: audio)],
+      ),
     );
   }
+}
 
-  Widget _chip(String label, ConnectionStatus status) {
+/// The state of one WebSocket.
+class ConnectionChip extends StatelessWidget {
+  const ConnectionChip({super.key, required this.label, required this.status});
+
+  final String label;
+  final ConnectionStatus status;
+
+  @override
+  Widget build(BuildContext context) {
     final open = status == ConnectionStatus.open;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

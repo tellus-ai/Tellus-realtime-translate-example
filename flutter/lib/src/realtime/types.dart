@@ -3,7 +3,7 @@ enum ResultEventType { transcriptPreview, transcriptFinal, translationPreview, t
 /// One row update. A Result message carries one or more of them.
 class ResultEvent {
   const ResultEvent({
-    required this.conversationId,
+    required this.sessionId,
     required this.eventType,
     required this.orderSeq,
     required this.text,
@@ -11,7 +11,8 @@ class ResultEvent {
     required this.targetLanguage,
   });
 
-  final String conversationId;
+  /// The Conversation, or the Broadcast for a caption message.
+  final String sessionId;
   final ResultEventType eventType;
   final int orderSeq;
   final String text;

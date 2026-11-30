@@ -9,8 +9,8 @@ abstract final class RealtimeSpeechConfig {
   /// The development server on the Mac (scripts/dev-server.mjs). It holds the API key and saves recordings.
   static final String exampleServerUrl = _url(const String.fromEnvironment('TELLUS_EXAMPLE_SERVER_URL'), 'http://localhost:8787');
 
-  /// Where the app sends its four Conversation calls: `TELLUS_EXAMPLE_API_URL` when it is set,
-  /// otherwise the routes of the development server.
+  /// Where the app sends its Conversation and Broadcast calls: `TELLUS_EXAMPLE_API_URL` when it
+  /// is set, otherwise the routes of the development server.
   static final String apiBaseUrl = _url(const String.fromEnvironment('TELLUS_EXAMPLE_API_URL'), '$exampleServerUrl/__tellus/api');
 
   /// Tellus itself. The app opens the WebSockets directly, with an access token.

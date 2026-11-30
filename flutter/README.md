@@ -19,6 +19,13 @@ npm start
 
 IDE에서 앱을 실행할 때는 `npm run server`로 개발 서버만 실행하고, `node scripts/dart-defines.mjs`로 만든 `.dart-defines.json`을 `--dart-define-from-file`에 지정한다. `.env`를 `--dart-define-from-file`에 직접 지정하지 않는다. Flutter는 `.env` 형식도 읽으므로 `API_KEY`가 앱에 들어간다.
 
+## 모드
+
+첫 화면에서 모드를 고른다. 모드 화면을 나가면 진행 중인 세션을 끝낸다.
+
+- **대화 (Conversation)**: 두 언어의 대화를 발화마다 원문과 번역으로 보여 준다. `lib/src/realtime/realtime_translation_session.dart`가 Conversation 하나를 연다.
+- **방송 자막 (Broadcast)**: 한 사람이 말하는 원문 언어 하나를 자막 언어 1~5개로 번역한다(API는 30개까지 받는다). `lib/src/realtime/broadcast_session.dart`가 Broadcast 하나를 만들고, 원문 언어와 자막 언어마다 자막 WebSocket을 연 뒤 SDK 마이크 오디오를 `/v1/audio?broadcast_id=…`로 보낸다. 언어마다 탭이 있고, preview는 흐리게 표시하다가 final로 바꾼다. Pause·Stop, 재연결과 입장권 갱신, 오류 처리, denoise와 VAD는 대화와 같다. 원문 언어는 자막 언어로 고를 수 없다.
+
 ## setup이 하는 일
 
 `npm run setup`은 `TELLUS_AUDIO_ENGINE_TOKEN`을 먼저 확인하고, 설치 토큰이 없으면 아무것도 내려받지 않고 종료한다. `API_KEY`는 개발 서버가 런타임에 쓰는 키이므로 설치 토큰을 대신하지 않는다. 그다음 아래를 순서대로 실행하며, 한 단계가 실패하면 그 자리에서 멈춘다.
@@ -40,7 +47,7 @@ IDE에서 앱을 실행할 때는 `npm run server`로 개발 서버만 실행하
 
 ## API 키와 연결 입장권
 
-앱이 가진 값은 앱을 가진 사람이 꺼낼 수 있으므로 앱에는 API 키를 넣지 않는다. Flutter에는 Metro 같은 개발 서버가 없어서 이 예제는 `node:http`로 만든 작은 개발 서버를 함께 실행한다. 키는 Mac에서 실행하는 이 서버 프로세스에만 있고, 앱은 Conversation 하나를 15분 동안 여는 연결 입장권만 받는다.
+앱이 가진 값은 앱을 가진 사람이 꺼낼 수 있으므로 앱에는 API 키를 넣지 않는다. Flutter에는 Metro 같은 개발 서버가 없어서 이 예제는 `node:http`로 만든 작은 개발 서버를 함께 실행한다. 키는 Mac에서 실행하는 이 서버 프로세스에만 있고, 앱은 Conversation이나 Broadcast 하나를 15분 동안 여는 연결 입장권만 받는다.
 
 ```text
 앱                                     개발 서버 (scripts/dev-server.mjs)    Tellus
@@ -53,10 +60,27 @@ WS /v1/audio?conversation_id={id}&audio_format=opus  (Authorization: Bearer <입
 POST /__tellus/api/v1/conversations/{id}/end ───────────────────────────→  POST /v1/conversations/{id}/end
 ```
 
-- `scripts/conversation-api-middleware.cjs`가 서버 쪽이다. `scripts/dev-server.mjs`가 녹음 저장 middleware와 함께 등록한다. 이 네 호출만 `REALTIME_SPEECH_HTTP_URL`로 전달하며 API 키를 붙인다. `/__tellus/api` 아래의 다른 경로는 `404`다. Tellus의 상태 코드와 본문을 그대로 돌려주고, Tellus에 연결하지 못하면 `502`, 15초 안에 응답이 없으면 `504`를 돌려준다. `npm run test:scripts`로 검사한다.
+방송 자막 모드는 같은 개발 서버로 아래 순서를 따른다.
+
+```text
+앱                                     개발 서버 (scripts/dev-server.mjs)    Tellus
+POST /__tellus/api/v1/broadcasts     →  + Authorization: Bearer <API 키>  →  POST /v1/broadcasts  (원문 언어, 자막 언어, client_vad)
+POST /__tellus/api/v1/access-tokens  (session_kind: broadcast) ─────────→  POST /v1/access-tokens
+                                     ←  { access_token, expires_at_ms }
+WS /v1/broadcasts/{id}/results/{언어}?include_preview=true&include_tts=false  (원문 언어와 자막 언어마다, 오디오보다 먼저) ─→  Tellus
+WS /v1/audio?broadcast_id={id}&audio_format=opus  (엔진 승인 뒤 캡처 시작) ───────────────────────────────────────→  Tellus
+POST /__tellus/api/v1/broadcasts/{id}/end ──────────────────────────────→  POST /v1/broadcasts/{id}/end
+```
+
+- 방송은 만들 때 원문 언어, 자막 언어, `transcription.client_vad`를 한 번에 받으므로 대화와 달리 settings 호출이 없다. 원문 언어는 바꿀 수 없다.
+- 다시 연결하는 자막 socket은 그 언어의 마지막 final `order_seq`를 `after_order_seq`로 보낸다. 서버는 그 뒤에 저장된 final을 먼저 보낸다.
+- 한계: 그 언어의 final을 하나도 받기 전에 자막 socket이 끊기면 `after_order_seq` 없이 다시 열므로, 끊긴 동안 나온 final은 다시 오지 않는다. 이 예제는 `GET /v1/broadcasts/{id}/results/{언어}`로 빈 곳을 채우지 않는다.
+- Stop은 `audio.status` `idle`을 보내고 모든 언어의 마지막 final을 최대 2초 기다린 뒤 `/v1/audio`를 닫고 `/end`를 호출한다. 그 뒤 자막 socket마다 `broadcast.ended`를 최대 5초 기다린다.
+
+- `scripts/conversation-api-middleware.cjs`가 서버 쪽이다. `scripts/dev-server.mjs`가 녹음 저장 middleware와 함께 등록한다. 대화의 네 호출과 방송의 두 호출(`POST /v1/broadcasts`, `/v1/broadcasts/{id}/end`)만 `REALTIME_SPEECH_HTTP_URL`로 전달하며 API 키를 붙인다. 입장권 요청의 본문(`session_kind`가 `conversation` 또는 `broadcast`)은 그대로 전달한다. `/__tellus/api` 아래의 다른 경로는 `404`다. Tellus의 상태 코드와 본문을 그대로 돌려주고, Tellus에 연결하지 못하면 `502`, 15초 안에 응답이 없으면 `504`를 돌려준다. `npm run test:scripts`로 검사한다.
 - 앱은 이 호출에 자격 증명을 보내지 않고 `X-Tellus-Example-Api: 1` 헤더만 보낸다. middleware는 이 헤더가 있고 `Origin`이 없거나 자기 주소인 요청만 받는다. 앱의 HTTP client는 `Origin`을 보내지 않으므로 앱은 통과하고, 다른 웹 페이지는 거절된다. 페이지의 `Origin`은 `localhost`나 IP 주소일 때만 자기 주소로 본다. 다른 도메인의 이름을 이 Mac으로 돌리는 DNS rebinding을 막기 위해서다.
-- 앱은 `TELLUS_EXAMPLE_SERVER_URL`(기본값 `http://localhost:8787`)로 개발 서버를 찾는다. 개발 서버 없이 실행하는 빌드에서는 `.env`의 `TELLUS_EXAMPLE_API_URL`에 같은 네 경로를 제공하는 서버 주소를 지정한다(예: `https://your-backend.example/tellus`).
-- 입장권은 이 Conversation만 연다. 결과 socket과 `/v1/audio` socket은 Tellus에 직접 열며, 입장권은 URL이 아니라 handshake의 `Authorization` 헤더로 보낸다. 앱은 남은 시간이 1분 이하인 입장권을 새로 발급받아 재연결과 엔진 승인에 사용한다. 열린 socket은 입장권이 만료되어도 닫히지 않는다.
+- 앱은 `TELLUS_EXAMPLE_SERVER_URL`(기본값 `http://localhost:8787`)로 개발 서버를 찾는다. 개발 서버 없이 실행하는 빌드에서는 `.env`의 `TELLUS_EXAMPLE_API_URL`에 같은 경로를 제공하는 서버 주소를 지정한다(예: `https://your-backend.example/tellus`).
+- 입장권은 그 Conversation이나 Broadcast만 연다. 결과·자막 socket과 `/v1/audio` socket은 Tellus에 직접 열며, 입장권은 URL이 아니라 handshake의 `Authorization` 헤더로 보낸다. 앱은 남은 시간이 1분 이하인 입장권을 새로 발급받아 재연결과 엔진 승인에 사용한다. 열린 socket은 입장권이 만료되어도 닫히지 않는다.
 
 개발 서버는 기기가 접속할 수 있도록 모든 네트워크 인터페이스에서 대기한다. 그래서 middleware는 이 Mac에서 온 호출(loopback)만 받는다.
 
@@ -89,7 +113,7 @@ POST /__tellus/api/v1/conversations/{id}/end ───────────�
 | `APP_ORIGIN` | 앱 | WebSocket handshake의 `Origin`. 서버에서 허용한 값을 지정한다. 기본값 `https://devapp.tellus.ai.kr` |
 | `TELLUS_EXAMPLE_SERVER_PORT` | 개발 서버 | 개발 서버 포트. 기본값 `8787` |
 | `TELLUS_EXAMPLE_SERVER_URL` | 앱 | 앱이 개발 서버에 접속하는 주소. 기본값 `http://localhost:<포트>` |
-| `TELLUS_EXAMPLE_API_URL` | 앱 | 개발 서버 대신 사용할, 같은 네 경로를 제공하는 서버 |
+| `TELLUS_EXAMPLE_API_URL` | 앱 | 개발 서버 대신 사용할, 같은 경로를 제공하는 서버 |
 | `TELLUS_EXAMPLE_API_CLIENTS` | 개발 서버 | loopback 외에 호출과 녹음 저장을 허용할 기기 IP(쉼표로 구분) |
 | `TELLUS_DENOISE` | 앱 | `true`이면 denoise를 켠 상태로 시작한다. |
 | `TELLUS_CLIENT_VAD` | 앱 | 기본 `true`. `false`이면 앱 VAD를 끄고 발화 끝을 음성 인식 업체의 끝 감지에 맡긴다(`client_vad: false`). |
@@ -116,6 +140,6 @@ CI(`.github/workflows/examples.yml`)는 secret 없이 모든 PR에서 설치 회
 
 ## 로컬 캡처 음성 다운로드
 
-**Start → Stop → Download Audio** 순서로 SDK가 캡처한 음성을 `tellus-recording-<timestamp>.ogg` 파일로 저장한다. 저장 위치는 **개발 서버를 실행하는 Mac의 `~/download`**다. 앱이 `TELLUS_EXAMPLE_SERVER_URL`의 `/__tellus/recordings/`로 파일을 전송하고, 개발 서버의 `scripts/recording-download-middleware.cjs`가 소문자 `download` 폴더를 생성해 저장한다. 저장도 API 호출처럼 이 Mac(loopback)과 `TELLUS_EXAMPLE_API_CLIENTS`의 주소에서만 받는다. 완료 후 Mac의 실제 저장 경로를 표시한다. 기존 파일은 덮어쓰지 않는다.
+대화 모드에서 **Start → Stop → Download Audio** 순서로 SDK가 캡처한 음성을 `tellus-recording-<timestamp>.ogg` 파일로 저장한다. 저장 위치는 **개발 서버를 실행하는 Mac의 `~/download`**다. 앱이 `TELLUS_EXAMPLE_SERVER_URL`의 `/__tellus/recordings/`로 파일을 전송하고, 개발 서버의 `scripts/recording-download-middleware.cjs`가 소문자 `download` 폴더를 생성해 저장한다. 저장도 API 호출처럼 이 Mac(loopback)과 `TELLUS_EXAMPLE_API_CLIENTS`의 주소에서만 받는다. 완료 후 Mac의 실제 저장 경로를 표시한다. 기존 파일은 덮어쓰지 않는다.
 
 이 기능은 개발 서버 연결이 필요하다. 앱 내부나 기기의 Download 폴더에는 저장하지 않는다.

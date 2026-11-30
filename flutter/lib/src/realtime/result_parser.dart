@@ -52,7 +52,7 @@ ParsedSocketMessage parseSocketMessage(String raw) {
   }
   if (payload is! Map<String, dynamic>) return const ParsedIgnored();
   final type = payload['type'];
-  if (type == 'conversation.ended') return const ParsedEnded();
+  if (type == 'conversation.ended' || type == 'broadcast.ended') return const ParsedEnded();
   if (type == 'system.error') {
     final message = payload['message'];
     final messages = message is List ? message.whereType<String>() : const <String>[];
@@ -77,11 +77,12 @@ ParsedSocketMessage parseSocketMessage(String raw) {
 typedef _Item = ({Object? orderSeq, String text, String? sourceLanguage, String? targetLanguage});
 
 /// Results arrive as item arrays: `data.utterances[]` for a transcript and `data.translations[]`
-/// for a translation. Returns null when the message does not have that shape.
+/// for a translation. Returns null when the message does not have that shape. The caption sockets
+/// of a Broadcast send the same shapes, with `broadcast_id` in place of `conversation_id`.
 List<ResultEvent>? _readResultEvents(String type, Object? data) {
   if (data is! Map<String, dynamic>) return null;
-  final conversationId = data['conversation_id'];
-  if (conversationId is! String) return null;
+  final sessionId = data['conversation_id'] ?? data['broadcast_id'];
+  if (sessionId is! String) return null;
   final eventType = _eventTypes[type]!;
   final isTranscript = type.startsWith('transcript.');
   final textField = isTranscript ? 'transcript' : 'translation';
@@ -113,7 +114,7 @@ List<ResultEvent>? _readResultEvents(String type, Object? data) {
     return [
       for (final entry in usable)
         ResultEvent(
-          conversationId: conversationId,
+          sessionId: sessionId,
           eventType: eventType,
           orderSeq: entry.orderSeq as int,
           text: entry.text,
@@ -134,7 +135,7 @@ List<ResultEvent>? _readResultEvents(String type, Object? data) {
   return [
     for (final MapEntry(key: targetLanguage, value: parts) in byTargetLanguage.entries)
       ResultEvent(
-        conversationId: conversationId,
+        sessionId: sessionId,
         eventType: eventType,
         orderSeq: orderSeq,
         text: parts.map((part) => part.text.trim()).where((text) => text.isNotEmpty).join(' '),

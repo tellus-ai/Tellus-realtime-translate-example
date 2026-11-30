@@ -38,7 +38,7 @@ void main() {
         ],
       },
     });
-    expect((parsed as ParsedResult).events.map((event) => event.conversationId), ['conversation-1', 'conversation-1']);
+    expect((parsed as ParsedResult).events.map((event) => event.sessionId), ['conversation-1', 'conversation-1']);
     expect(eventsOf(parsed), [
       (ResultEventType.transcriptFinal, 0, '다음 안건으로 넘어가겠습니다', 'ko-KR', null),
       (ResultEventType.transcriptFinal, 1, " Let's check the budget first.", 'en-US', null),
@@ -104,6 +104,36 @@ void main() {
       },
     });
     expect(eventsOf(parsed), [(ResultEventType.transcriptFinal, 3, '...', null, null)]);
+  });
+
+  test('reads the caption messages of a Broadcast, which name the broadcast and their language', () {
+    // The shapes of the broadcast caption socket: a transcript item there has no languages.
+    const broadcast = {'broadcast_id': 'broadcast-1'};
+    final transcript = parse({
+      'type': 'transcript.preview',
+      'data': {
+        ...broadcast,
+        'language': 'ko-KR',
+        'order_seq': 12,
+        'utterances': [
+          {'transcript': '안녕하세요, 저녁', 'start_ms': 61240, 'end_ms': 62300},
+        ],
+      },
+    });
+    expect((transcript as ParsedResult).events.single.sessionId, 'broadcast-1');
+    expect(eventsOf(transcript), [(ResultEventType.transcriptPreview, 12, '안녕하세요, 저녁', null, null)]);
+    final translation = parse({
+      'type': 'translation.final',
+      'data': {
+        ...broadcast,
+        'language': 'en-US',
+        'translations': [
+          {'order_seq': 12, 'translation': 'Good evening.', 'target_language': 'en-US', 'start_ms': 61240, 'end_ms': 63480},
+        ],
+      },
+    });
+    expect(eventsOf(translation), [(ResultEventType.translationFinal, 12, 'Good evening.', null, 'en-US')]);
+    expect(parse({'type': 'broadcast.ended', 'data': {...broadcast, 'ended_at': 1794133812000}}), isA<ParsedEnded>());
   });
 
   test('separates control messages and ignores the types it does not show', () {
