@@ -13,7 +13,7 @@ contracts used by this example.
 Use Node.js 24 and Git. Install with the setup command before running the app:
 
 ```bash
-cp .env.example .env   # set TELLUS_AUDIO_ENGINE_TOKEN (installation) and API_KEY (API key from the Tellus API Console)
+cp .env.example .env   # set TELLUS_AUDIO_ENGINE_TOKEN (install token) and API_KEY (API key from the Tellus API Console)
 npm run setup
 npm run dev
 ```
@@ -24,7 +24,7 @@ You can also use the development script, which checks `.env` first.
 ./dev.sh
 ```
 
-`npm run setup` downloads the public SDK **0.3.15** source into this example's `.sdk/` directory, verifies the commit pinned in `scripts/audio-sdk-release.json`, and builds its JavaScript packages. It then installs `.sdk/platforms/desktop`, with its version recorded in `package-lock.json`. No sibling SDK checkout, engine source, Rust build, or GitHub credentials are required. The SDK installer uses the existing customer installation token to request
+`npm run setup` downloads the public SDK **0.3.15** source into this example's `.sdk/` directory, verifies the commit pinned in `scripts/audio-sdk-release.json`, and builds its JavaScript packages. It then installs `.sdk/platforms/desktop`, with its version recorded in `package-lock.json`. No sibling SDK checkout, engine source, Rust build, or GitHub credentials are required. The SDK installer uses the existing customer install token to request
 file-specific download tokens for native engine **0.4.15** and its checksum from
 `TELLUS_AUDIO_DOWNLOAD_BASE_URL` (public speech server by default), then
 downloads the engine files from `https://download.tellus.ai.kr` and verifies SHA-256. Login and download
@@ -32,15 +32,15 @@ tokens are kept out of package URLs, the lockfile, and logs. A CDN `401` gets on
 
 The token API must be deployed on the selected Realtime Speech server. Its environment prefix must
 contain the native engine archive for your platform and its `.sha256` file.
-The prefix follows the installation token environment, for example `stg/audio/engine/v0.4.15/` or `prod/audio/engine/v0.4.15/`. A missing API returns
-`404`; a missing artifact or invalid installation token must be resolved before setup can finish.
+The prefix follows the install token environment, for example `stg/audio/engine/v0.4.15/` or `prod/audio/engine/v0.4.15/`. A missing API returns
+`404`; a missing artifact or invalid install token must be resolved before setup can finish.
 
-`TELLUS_AUDIO_ENGINE_TOKEN` is the existing Tellus-issued customer installation token. Installation
+`TELLUS_AUDIO_ENGINE_TOKEN` is the existing Tellus-issued customer install token. Installation
 does not use `API_KEY` or require an app login. `API_KEY` is the API key issued in the Tellus API Console. At runtime only the
 `npm run dev` server reads it (see [API key and access tokens](#api-key-and-access-tokens)); the app itself uses an access
 token for the WebSocket handshakes and the engine execution approval. Installation and execution token renewal are separate.
 Setup loads `.env` and passes both the engine token and download base URL to npm and its child
-processes. The download server must match the installation token's environment; set
+processes. The download server must match the install token's environment; set
 `TELLUS_AUDIO_DOWNLOAD_BASE_URL` separately when the runtime server uses a different environment. Setup runs `npm ci`
 against the committed lockfile. A direct `npm install` or `npm ci` requires exporting both
 `TELLUS_AUDIO_ENGINE_TOKEN` and `TELLUS_AUDIO_DOWNLOAD_BASE_URL` in the shell first.
@@ -287,7 +287,7 @@ Any other error from the module, such as a final `engine.denied` (`engine_access
 | `API_KEY` | | API key from the Tellus API Console. Read by the `npm run dev` server only; never in the app or the build |
 | `TELLUS_EXAMPLE_API_URL` | the `npm run dev` server | Your server with the four routes, for `npm start` and packaged apps. `http:` is allowed only for localhost |
 | `TELLUS_AUDIO_DOWNLOAD_BASE_URL` | public speech HTTP URL | Realtime Speech artifact token API for native engine downloads |
-| `TELLUS_AUDIO_ENGINE_TOKEN` | | Existing Tellus-issued customer installation token; installation only |
+| `TELLUS_AUDIO_ENGINE_TOKEN` | | Existing Tellus-issued customer install token; installation only |
 
 The Electron main process never opens `.env`, which also holds `API_KEY`. Under `npm run dev`,
 `scripts/dev.mjs` reads it and passes only `REALTIME_SPEECH_WS_URL`, `TELLUS_EXAMPLE_API_URL`, and
