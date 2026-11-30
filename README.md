@@ -23,13 +23,13 @@ access token that the server gets for it; see
 
 ## Installing the platform SDKs
 
-Each example installs the platform SDK and the engine it needs with `npm run setup`. All examples use SDK **0.3.15** and engine **0.4.15**. You need Node.js 24 and Git, and the Flutter example also needs Flutter. You do not have to prepare a separate SDK repository or the engine source yourself.
+Each example installs the platform SDK and the engine it needs with `npm run setup`. The web, mobile, and desktop examples use SDK **0.3.15** and engine **0.4.15**; the Flutter example uses the SDK `ref` pinned in `flutter/pubspec.yaml`. You need Node.js 24 and Git, and the Flutter example also needs Flutter. You do not have to prepare a separate SDK repository or the engine source yourself.
 
 | Example | Installed package |
 | --- | --- |
 | Web | `@tellus-ai/audio-sdk-web` |
 | Mobile | `@tellus-ai/audio-sdk-mobile` |
-| Flutter | Flutter plugin `tellus_audio_sdk` (`platforms/flutter` in the SDK repository) |
+| Flutter | Flutter plugin `tellus_audio_sdk`, a git dependency on `platforms/flutter` in the SDK repository |
 | Desktop | `@tellus-ai/audio-sdk-desktop` |
 
 Run these commands in each example folder.
@@ -40,13 +40,15 @@ cp .env.example .env
 npm run setup
 ```
 
-Setup downloads `v0.3.15` of the public SDK repository into `.sdk/` inside each example, verifies the commit pinned in `scripts/audio-sdk-release.json`, and builds the JavaScript packages. With `install-links=true` in `.npmrc`, it copies the platform package into `node_modules`, and it gets the engine, its checksum, and the encrypted models from the download server of the same environment as the install token. Web also copies the browser assets. Flutter does not copy anything into `node_modules`: it uses `.sdk/platforms/flutter` as a path dependency in `pubspec.yaml`, installs the engine into that folder, and then runs `flutter pub get`. No Rust build or GitHub authentication is needed.
+For web, mobile, and desktop, setup downloads `v0.3.15` of the public SDK repository into `.sdk/` inside each example, verifies the commit pinned in `scripts/audio-sdk-release.json`, and builds the JavaScript packages. With `install-links=true` in `.npmrc`, it copies the platform package into `node_modules`, and it gets the engine, its checksum, and the encrypted models from the download server of the same environment as the install token. Web also copies the browser assets. No Rust build or GitHub authentication is needed.
 
-`TELLUS_AUDIO_DOWNLOAD_BASE_URL` must be in the same environment as the install token. Setup finishes only when the download server has published the target engine and its checksum and allows the platform. Web uses the `wasm32-emscripten` archive and its checksum. `.sdk/` is excluded from Git. To change the version, update `scripts/audio-sdk-release.json` in all four examples and the lockfiles of the web, mobile, and desktop examples together.
+Flutter needs no `.sdk/` checkout and no SDK build. `pubspec.yaml` declares the plugin as a git dependency on the public SDK repository (`url: https://github.com/tellus-ai/tellus-audio-sdk`, `path: platforms/flutter`, and the pinned `ref`). Setup runs `flutter pub get` to fetch it, then `dart run tellus_audio_sdk:install` to download the engine with the install token, and `dart run tellus_audio_sdk:check` to check it. See the [Flutter README](./flutter/README.md#what-setup-does).
+
+`TELLUS_AUDIO_DOWNLOAD_BASE_URL` must be in the same environment as the install token. Setup finishes only when the download server has published the target engine and its checksum and allows the platform. Web uses the `wasm32-emscripten` archive and its checksum. `.sdk/` is excluded from Git. To change the version, update `scripts/audio-sdk-release.json` and the lockfiles of the web, mobile, and desktop examples together, and `ref` in `flutter/pubspec.yaml` followed by `flutter pub get` for `flutter/pubspec.lock`.
 
 Run the install regression test from the repository root with `node --test tests/setup-sdk.test.mjs`. To verify the apps, use `npm run verify:pre-commit` for Web, Mobile, and Flutter, and `npm run typecheck && npm test && npm run build` for Desktop.
 
-CI is a single workflow, `.github/workflows/examples.yml`. It runs without secrets on every PR and on every push to `main` and `v2`. It runs the install regression test; the pinned SDK setup, type check, unit tests, and build of each of the web, mobile, and desktop examples; and the pinned SDK setup, `flutter analyze`, `flutter test`, and script tests of the Flutter example. With a sentinel key it also checks that the API key does not end up in any app (the web bundle, the Expo config, the desktop `dist/`, and the Flutter `.dart-defines.json`). Installing the engine needs an install token, so CI uses only the JavaScript packages of the SDK and the Dart package of the Flutter plugin. The checks that use the real engine (the simulator and emulator probes, the Flutter integration test, and the desktop engine smoke test) run locally with the commands in each example's README.
+CI is a single workflow, `.github/workflows/examples.yml`. It runs without secrets on every PR and on every push to `main` and `v2`. It runs the install regression test; the pinned SDK setup, type check, unit tests, and build of each of the web, mobile, and desktop examples; and `flutter pub get` from the pinned git ref, `flutter analyze`, `flutter test`, and script tests of the Flutter example. With a sentinel key it also checks that the API key does not end up in any app (the web bundle, the Expo config, the desktop `dist/`, and the Flutter `.dart-defines.json`). Installing the engine needs an install token, so CI uses only the JavaScript packages of the SDK and the Dart package of the Flutter plugin. The checks that use the real engine (the simulator and emulator probes, the Flutter integration test, and the desktop engine smoke test) run locally with the commands in each example's README.
 
 ## Get `API_KEY` and `TELLUS_AUDIO_ENGINE_TOKEN`
 

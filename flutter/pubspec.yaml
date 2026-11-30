@@ -11,9 +11,14 @@ dependencies:
     sdk: flutter
   material_ui: ^1.1.0
   http: ^1.2.0
-  # `npm run setup` prepares the pinned public SDK in .sdk/ (scripts/prepare-sdk.mjs).
+  # The plugin comes from the public SDK repository. `ref` is the only place that pins the SDK
+  # release; after changing it, run `flutter pub get` to update pubspec.lock. `npm run setup` then
+  # installs the native engine with `dart run tellus_audio_sdk:install`.
   tellus_audio_sdk:
-    path: .sdk/platforms/flutter
+    git:
+      url: https://github.com/tellus-ai/tellus-audio-sdk
+      ref: 57ac93bffe9d29b0e6179c958db9c0db48581afe
+      path: platforms/flutter
 
 dev_dependencies:
   flutter_test:

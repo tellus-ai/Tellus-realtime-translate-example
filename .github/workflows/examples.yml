@@ -123,7 +123,8 @@ jobs:
       - name: Tests
         run: npm test
 
-  # Not in the matrix above: this example needs the Flutter SDK and has no npm dependencies to install.
+  # Not in the matrix above: this example needs the Flutter SDK, gets its plugin with `flutter pub get`, and
+  # has no npm dependencies to install.
   flutter:
     name: flutter
     runs-on: ubuntu-24.04
@@ -143,8 +144,8 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Prepare the pinned public SDK
-        run: node ../.github/scripts/prepare-example-sdk.mjs .
+      # Fetches the plugin from the public SDK repository at the ref pinned in pubspec.yaml. The analysis
+      # and tests need only its Dart package, not the native engine.
       - name: Install dependencies
         run: flutter pub get
       - name: Analysis and tests

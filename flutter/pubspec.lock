@@ -41,6 +41,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.19.1"
+  crypto:
+    dependency: transitive
+    description:
+      name: crypto
+      sha256: e3626ae6270383c9e3a549f34c9e4cd26c09ae6a9adaab2bf4737a00340efdc4
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.0.8"
   cupertino_ui:
     dependency: transitive
     description:
@@ -279,9 +287,11 @@ packages:
   tellus_audio_sdk:
     dependency: "direct main"
     description:
-      path: ".sdk/platforms/flutter"
-      relative: true
-    source: path
+      path: "platforms/flutter"
+      ref: "57ac93bffe9d29b0e6179c958db9c0db48581afe"
+      resolved-ref: "57ac93bffe9d29b0e6179c958db9c0db48581afe"
+      url: "https://github.com/tellus-ai/tellus-audio-sdk"
+    source: git
     version: "0.3.15"
   term_glyph:
     dependency: transitive
