@@ -2,10 +2,15 @@ import type { MicrophoneRecorder } from '../src/audio/NativeMicrophone';
 import type { AudioChunk } from '@tellus-ai/audio-sdk-mobile';
 import { RealtimeTranslationSession } from '../src/realtime/RealtimeTranslationSession';
 
-const endpoints = { httpBaseUrl: 'https://example.test', websocketBaseUrl: 'wss://example.test', appOrigin: 'https://app.example.test' };
-const END_PATH = '/conversations/conversation-1/end';
-const SETTINGS_PATH = '/conversations/conversation-1/interpretation-settings';
+const endpoints = { apiBaseUrl: 'https://example.test', websocketBaseUrl: 'wss://example.test', appOrigin: 'https://app.example.test' };
+const END_PATH = '/v1/conversations/conversation-1/end';
+const SETTINGS_PATH = '/v1/conversations/conversation-1/settings';
+const TOKEN_PATH = '/v1/access-tokens';
+const TOKEN_LIFETIME_MS = 15 * 60_000;
 const NO_ANSWER = 'no answer';
+const NETWORK_FAILURE = 'network failure';
+/** A 201 whose body has no token. */
+const MALFORMED_TOKEN = 'malformed token';
 const ENDED_BY_SERVER = { phase: 'ended', error: null };
 
 /** What the client sent, closed, and requested, in the order it happened. */
@@ -21,6 +26,9 @@ const server = {
   /** Whether a successful `POST /end` is followed by `conversation.ended` and 1000 on Result. */
   sendsEnded: true,
   settingsStatus: 200,
+  /** Answers for the next `POST /v1/access-tokens` calls; a new token once the list is empty. */
+  tokenReplies: [] as Array<number | typeof NETWORK_FAILURE | typeof MALFORMED_TOKEN>,
+  tokensIssued: 0,
 };
 
 function gate(): { opened: Promise<void>; open: () => void } {
@@ -47,11 +55,16 @@ class FakeMicrophone implements MicrophoneRecorder {
   private vad = false;
   private gateOpen = false;
   async prepare(vad: boolean): Promise<void> { if (this.prepareError) throw this.prepareError; this.vad = vad; }
-  async authorize(socket: WebSocket): Promise<void> {
+  /** The credential that the engine approval sent on `/v1/audio`, and how it gets the next one. */
+  authorizedWith: string | null = null;
+  getAccessToken: (() => Promise<string>) | null = null;
+  async authorize(socket: WebSocket, _conversationId: string, getAccessToken: () => Promise<string>): Promise<void> {
+    this.getAccessToken = getAccessToken;
     if (socket.readyState !== WebSocket.OPEN) await new Promise<void>(resolve => {
       const opened = socket.onopen;
       socket.onopen = event => { opened?.call(socket, event); resolve(); };
     });
+    this.authorizedWith = await getAccessToken();
     await this.authorizationGate;
     this.gateOpen = false;
   }
@@ -83,6 +96,12 @@ class FakeMicrophone implements MicrophoneRecorder {
       sampleRate: 16000, sampleCount: 320, validSampleCount: 320, durationMs: 20, sample: 0, timestamp: 0, rms: 0,
       gateEvent: event });
   }
+  /** A chunk with a given gate event and payload size; an empty payload carries only the event. */
+  emitChunk(gateEvent: AudioChunk['gateEvent'], bytes: number): void {
+    this.onFrame?.({ data: { microphone: new Uint8Array(bytes) }, trackSource: 'microphone', codec: 'opus',
+      sampleRate: 16000, sampleCount: bytes ? 320 : 0, validSampleCount: bytes ? 320 : 0, durationMs: bytes ? 20 : 0, sample: 0, timestamp: 0, rms: 0,
+      gateEvent });
+  }
   /** The native recorder reports an error. */
   fail(error: Error): void {
     this.onError?.(error);
@@ -107,16 +126,12 @@ class FakeSocket {
   onmessage: ((event: { data: string }) => void) | null = null;
 
   constructor(readonly url: string, _protocols: null, readonly options: { headers: Record<string, string> }) {
-    this.kind = url.includes('/audio?') ? 'audio' : 'result';
+    this.kind = url.includes('/v1/audio?') ? 'audio' : 'result';
     FakeSocket.instances.push(this);
     queueMicrotask(() => FakeSocket.onConnect(this));
   }
 
-  /** The server accepts the connection. Result then sends its ready message. */
-  accept(): void {
-    this.open();
-    if (this.kind === 'result') this.receive({ type: 'participants.snapshot', data: {} });
-  }
+  /** The server accepts the connection. Neither socket sends a ready message. */
   open(): void {
     this.readyState = FakeSocket.OPEN;
     this.onopen?.();
@@ -157,10 +172,20 @@ function reply(status: number, data: unknown = {}, message = 'ok'): Response {
 }
 
 async function fakeFetch(url: string, init: RequestInit): Promise<Response> {
-  const path = url.replace(endpoints.httpBaseUrl, '').split('?')[0];
+  const path = url.replace(endpoints.apiBaseUrl, '').split('?')[0];
   server.requests.push(`${init.method} ${path}`);
   timeline.push(`${init.method} ${path}`);
-  if (path === '/conversations') return reply(200, { conversation_id: 'conversation-1' });
+  if (path === '/v1/conversations') return reply(201, { conversation_id: 'conversation-1' });
+  if (path === TOKEN_PATH) {
+    const status = server.tokenReplies.shift() ?? 201;
+    if (status === NETWORK_FAILURE) throw new TypeError('Network request failed');
+    if (status === MALFORMED_TOKEN) return { ok: true, status: 201, text: async () => '{}' } as Response;
+    // This route answers without the common envelope.
+    const body = status === 201
+      ? { access_token: `token-${server.tokensIssued += 1}`, expires_at_ms: Date.now() + TOKEN_LIFETIME_MS }
+      : { detail: `Token refused with ${status}.` };
+    return { ok: status < 300, status, text: async () => JSON.stringify(body) } as Response;
+  }
   if (path === SETTINGS_PATH && server.settingsStatus !== 200) return reply(server.settingsStatus, null, 'Permission denied.');
   if (path === END_PATH) {
     const status = server.endStatuses.shift() ?? 200;
@@ -183,18 +208,32 @@ function systemError(code: number, reason: string, message: string, data: object
   return { type: 'system.error', statusCode: String(code), message: [message], data: { reason, ...data } };
 }
 
+/** A result message with one item. A preview carries `order_seq` in `data`, a final in the item. */
 function result(eventType: string, orderSeq: number, text: string, targetLanguage: string | null = null) {
+  const isTranscript = eventType.startsWith('transcript.');
+  const isFinal = eventType.endsWith('.final');
+  const item = {
+    ...(isFinal ? { order_seq: orderSeq } : {}),
+    [isTranscript ? 'transcript' : 'translation']: text,
+    source_language: 'ko-KR',
+    ...(isTranscript ? {} : { target_language: targetLanguage }),
+    speaker_id: '1',
+    start_ms: 0,
+    end_ms: 480,
+  };
   return {
-    type: 'result',
-    statusCode: '200',
-    message: ['ok'],
-    data: { conversation_id: 'conversation-1', event_type: eventType, order_seq: orderSeq, text, source_language: 'ko-KR', target_language: targetLanguage },
+    type: eventType,
+    data: {
+      conversation_id: 'conversation-1',
+      ...(isFinal ? {} : { order_seq: orderSeq }),
+      [isTranscript ? 'utterances' : 'translations']: [item],
+    },
   };
 }
 
 function createSession() {
   const microphone = new FakeMicrophone();
-  const session = new RealtimeTranslationSession(endpoints, microphone, 'token');
+  const session = new RealtimeTranslationSession(endpoints, microphone);
   return { session, microphone };
 }
 
@@ -208,6 +247,7 @@ async function startSession(clientVad = false) {
 /** Runs everything that is ready to run without moving the clock. */
 const flush = () => jest.advanceTimersByTimeAsync(0);
 const endRequests = () => server.requests.filter((request) => request === `POST ${END_PATH}`);
+const tokenRequests = () => server.requests.filter((request) => request === `POST ${TOKEN_PATH}`);
 const socketKinds = () => FakeSocket.instances.map((socket) => socket.kind);
 const latest = () => FakeSocket.instances.at(-1)!;
 
@@ -228,9 +268,9 @@ beforeEach(() => {
   // The fake socket connects in a microtask, like a promise, not on the fake clock.
   jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask'] });
   timeline = [];
-  Object.assign(server, { requests: [], endStatuses: [], endGate: Promise.resolve(), sendsEnded: true, settingsStatus: 200 });
+  Object.assign(server, { requests: [], endStatuses: [], endGate: Promise.resolve(), sendsEnded: true, settingsStatus: 200, tokenReplies: [], tokensIssued: 0 });
   FakeSocket.instances = [];
-  FakeSocket.onConnect = (socket) => socket.accept();
+  FakeSocket.onConnect = (socket) => socket.open();
   globalThis.fetch = fakeFetch as typeof fetch;
   globalThis.WebSocket = FakeSocket as unknown as typeof WebSocket;
 });
@@ -239,6 +279,107 @@ afterEach(() => {
   jest.useRealTimers();
   globalThis.fetch = originalFetch;
   globalThis.WebSocket = originalWebSocket;
+});
+
+describe('RealtimeTranslationSession access tokens', () => {
+  it('holds no API key: the REST calls go to this app\'s server without a credential', async () => {
+    const fetchSpy = jest.spyOn(globalThis, 'fetch');
+    await startSession();
+    expect(fetchSpy.mock.calls).toHaveLength(3);
+    for (const [url, init] of fetchSpy.mock.calls) {
+      expect(String(url).startsWith(`${endpoints.apiBaseUrl}/v1/`)).toBe(true);
+      // The server adds the key. The header only shows that this app sent the request.
+      expect(init?.headers).toEqual({ 'Content-Type': 'application/json', 'X-Tellus-Example-Api': '1' });
+    }
+    const tokenCall = fetchSpy.mock.calls.find(([url]) => String(url).endsWith(TOKEN_PATH));
+    expect(JSON.parse(String(tokenCall?.[1]?.body))).toEqual({ session_kind: 'conversation', session_id: 'conversation-1' });
+  });
+
+  it('fails Start without a request when neither the Expo dev server nor TELLUS_EXAMPLE_API_URL is known', async () => {
+    const session = new RealtimeTranslationSession({ ...endpoints, apiBaseUrl: '' }, new FakeMicrophone());
+    await expect(session.start({ sourceLanguage: 'ko-KR', targetLanguage: 'en-US', clientVad: false }))
+      .rejects.toThrow('Set TELLUS_EXAMPLE_API_URL in mobile/.env, or run the app from the Expo development server.');
+    expect(server.requests).toEqual([]);
+  });
+
+  it('reuses the token for a reconnect and for an engine renewal while it is valid', async () => {
+    const { microphone, audioSocket } = await startSession();
+    await jest.advanceTimersByTimeAsync(9 * 60_000);
+    await expect(microphone.getAccessToken?.()).resolves.toBe('token-1');
+    audioSocket.serverClose(1006);
+    expect((await reopenedAfter(1_000)).options.headers.Authorization).toBe('Bearer token-1');
+    expect(tokenRequests()).toHaveLength(1);
+  });
+
+  it('issues a new token for a reconnect and for an engine renewal once the first is about to expire', async () => {
+    const { session, microphone, audioSocket } = await startSession();
+    await jest.advanceTimersByTimeAsync(TOKEN_LIFETIME_MS - 60_000);
+    await expect(microphone.getAccessToken?.()).resolves.toBe('token-2');
+    await jest.advanceTimersByTimeAsync(TOKEN_LIFETIME_MS);
+    audioSocket.serverClose(1006);
+    expect((await reopenedAfter(1_000)).options.headers.Authorization).toBe('Bearer token-3');
+    expect(session.getSnapshot()).toMatchObject({ phase: 'recording', audioConnection: 'open' });
+  });
+
+  it('fails the start and ends the Conversation when no token is issued', async () => {
+    server.tokenReplies = [401];
+    const { session } = createSession();
+    await session.start({ sourceLanguage: 'ko-KR', targetLanguage: 'en-US', clientVad: false });
+    await flush();
+    expect(session.getSnapshot()).toMatchObject({ phase: 'error', error: 'Token refused with 401.' });
+    expect(FakeSocket.instances).toEqual([]);
+    expect(endRequests()).toHaveLength(1);
+  });
+
+  describe('when the token for a reconnect cannot be issued', () => {
+    async function reconnectWithExpiredToken(...replies: typeof server.tokenReplies) {
+      const started = await startSession();
+      await jest.advanceTimersByTimeAsync(TOKEN_LIFETIME_MS);
+      server.tokenReplies = replies;
+      started.audioSocket.serverClose(1006);
+      await jest.advanceTimersByTimeAsync(1_000);
+      return started;
+    }
+
+    it.each([404, 410])('shows the Conversation as ended, without POST /end, after %i', async (status) => {
+      const { session } = await reconnectWithExpiredToken(status);
+      expect(session.getSnapshot()).toMatchObject(ENDED_BY_SERVER);
+      expect(endRequests()).toEqual([]);
+      expect(socketKinds()).toEqual(['result', 'audio']);
+    });
+
+    it('stops with the server message after 401', async () => {
+      const { session } = await reconnectWithExpiredToken(401);
+      expect(session.getSnapshot()).toMatchObject({ phase: 'error', error: 'Token refused with 401.' });
+      expect(endRequests()).toHaveLength(1);
+    });
+
+    // Asking again would get the same answer, so the session stops instead of retrying forever.
+    it('stops when the answer has no token', async () => {
+      const { session } = await reconnectWithExpiredToken(MALFORMED_TOKEN);
+      expect(session.getSnapshot()).toMatchObject({
+        phase: 'error',
+        error: 'Access token response is missing access_token or expires_at_ms.',
+      });
+      expect(socketKinds()).toEqual(['result', 'audio']);
+    });
+
+    // 504: this app's server asked Tellus and got no answer in time.
+    it.each([
+      ['the request gets no response', NETWORK_FAILURE],
+      ['this app\'s server answers 504', 504],
+    ] as const)('keeps reconnecting with backoff when %s', async (_name, failure) => {
+      // The request itself is repeated after 1, 2, and 5 seconds before the attempt gives up.
+      const failures = Array<typeof failure>(4).fill(failure);
+      const { session } = await reconnectWithExpiredToken(...failures);
+      await jest.advanceTimersByTimeAsync(8_000);
+      expect(session.getSnapshot()).toMatchObject({ phase: 'reconnecting', error: null });
+      expect(socketKinds()).toEqual(['result', 'audio']);
+
+      await reopenedAfter(2_000);
+      expect(session.getSnapshot()).toMatchObject({ phase: 'recording', audioConnection: 'open' });
+    });
+  });
 });
 
 describe('RealtimeTranslationSession when the Conversation ends on the server', () => {
@@ -291,7 +432,7 @@ describe('RealtimeTranslationSession when the Conversation ends on the server', 
 describe('RealtimeTranslationSession when a Result message is not valid', () => {
   it('shows the problem and goes on', async () => {
     const { session, microphone, resultSocket, audioSocket } = await startSession();
-    resultSocket.receive({ type: 'result', data: { event_type: 'transcript.final' } });
+    resultSocket.receive({ type: 'transcript.final', data: { conversation_id: 'conversation-1' } });
     expect(session.getSnapshot()).toMatchObject({
       phase: 'recording',
       error: 'Invalid Result WebSocket payload.',
@@ -347,6 +488,51 @@ describe('RealtimeTranslationSession when the server refuses a socket', () => {
     await session.stop();
     expect(session.getSnapshot().phase).toBe('error');
     expect(endRequests()).toEqual([]);
+  });
+});
+
+describe('RealtimeTranslationSession when the server refuses a socket for this client', () => {
+  it('stops but leaves the Conversation open after 1008 results_connection_replaced', async () => {
+    const { session, resultSocket } = await startSession();
+    resultSocket.receive(systemError(1008, 'results_connection_replaced', 'Results connection replaced.'));
+    resultSocket.serverClose(1008, 'results_connection_replaced');
+    await flush();
+
+    expect(session.getSnapshot()).toMatchObject({
+      phase: 'error',
+      error: 'Another device or tab took over the results of this Conversation.',
+    });
+    await session.stop();
+    expect(endRequests()).toEqual([]);
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(socketKinds()).toEqual(['result', 'audio']);
+  });
+
+  it.each(['result', 'audio'] as const)('stops without reconnecting when %s closes with 4401', async (kind) => {
+    const { session, resultSocket, audioSocket } = await startSession();
+    (kind === 'result' ? resultSocket : audioSocket).serverClose(4401, 'API key expired');
+    await flush();
+
+    expect(session.getSnapshot()).toMatchObject({
+      phase: 'error',
+      error: 'The server no longer accepts the API key. (API key expired)',
+    });
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(socketKinds()).toEqual(['result', 'audio']);
+  });
+
+  it('shows the server message after 1008 auth_failed, which rejects the handshake credential', async () => {
+    FakeSocket.onConnect = (socket) => {
+      socket.open();
+      socket.receive(systemError(1008, 'auth_failed', 'Authentication failed.'));
+      socket.serverClose(1008, 'auth_failed');
+    };
+    const { session } = createSession();
+    await session.start({ sourceLanguage: 'ko-KR', targetLanguage: 'en-US', clientVad: false });
+    await flush();
+
+    expect(session.getSnapshot()).toMatchObject({ phase: 'error', error: 'Authentication failed. (auth_failed)' });
+    expect(socketKinds()).toEqual(['result']);
   });
 });
 
@@ -440,10 +626,12 @@ describe('RealtimeTranslationSession reconnects', () => {
 
     microphone.emit();
     await flush();
-    // Status first, then audio counted from sample 0 again; client VAD stays disabled.
-    const [status, frame] = reopened.sent;
+    // Status first, then audio counted from sample 0 again. The gate starts closed on the new
+    // socket, so the first frame opens it again before its audio.
+    const [status, gateStatus, frame] = reopened.sent;
     expect(JSON.parse(status as string)).toMatchObject({ boundary_sample: 0, mic: { state: 'capturing' } });
-    expect(JSON.parse(status as string).vad).toEqual({ enabled: false });
+    expect(JSON.parse(status as string).vad).toEqual({ enabled: true });
+    expect(JSON.parse(gateStatus as string)).toMatchObject({ boundary_sample: 0, vad: { enabled: true, event: 'speech_gate_opened' } });
     expect(frame).toBeInstanceOf(ArrayBuffer);
     // status_seq keeps counting through the Conversation.
     expect(JSON.parse(status as string).status_seq).toBeGreaterThan(
@@ -455,9 +643,13 @@ describe('RealtimeTranslationSession reconnects', () => {
     await reopenedAfter(2_000);
   });
 
-  it('keeps sending audio while only Result reconnects, and shows only later results', async () => {
+  it('keeps sending audio while only Result reconnects, and asks for the finals it has not handled', async () => {
     const { session, microphone, resultSocket, audioSocket } = await startSession();
+    expect(resultSocket.url).toBe('wss://example.test/v1/conversations/conversation-1/results');
     resultSocket.receive(result('transcript.final', 0, '안녕하세요.'));
+    resultSocket.receive(result('translation.final', 0, 'Hello.', 'en-US'));
+    // The translation of this one was not received before the close.
+    resultSocket.receive(result('transcript.final', 1, '반갑습니다.'));
     resultSocket.serverClose(1013, 'result_send_failed');
     await flush();
     expect(session.getSnapshot()).toMatchObject({
@@ -479,11 +671,15 @@ describe('RealtimeTranslationSession reconnects', () => {
     expect(audioSocket.detached).toBe(false);
     expect(session.getSnapshot()).toMatchObject({ phase: 'recording', resultConnection: 'open' });
 
-    // What the server sent during the gap is not recovered: the earlier row stays as it was.
+    // Row 0 is complete, so the server sends the stored finals after it again, then live results.
+    expect(reopened.url).toBe('wss://example.test/v1/conversations/conversation-1/results?after_order_seq=0');
+    reopened.receive(result('transcript.final', 1, '반갑습니다.'));
+    reopened.receive(result('translation.final', 1, 'Nice to meet you.', 'en-US'));
     reopened.receive(result('transcript.final', 2, '다시 연결됐습니다.'));
     await jest.advanceTimersByTimeAsync(10_000);
     expect(session.getSnapshot().rows).toMatchObject([
-      { orderSeq: 0, source: { text: '안녕하세요.', isFinal: true }, translations: {} },
+      { orderSeq: 0, source: { text: '안녕하세요.', isFinal: true } },
+      { orderSeq: 1, source: { text: '반갑습니다.', isFinal: true }, translations: { 'en-US': { text: 'Nice to meet you.' } } },
       { orderSeq: 2, source: { text: '다시 연결됐습니다.', isFinal: true } },
     ]);
     expect(server.requests).toEqual(requestsBeforeReconnect);
@@ -495,7 +691,7 @@ describe('RealtimeTranslationSession reconnects', () => {
     expect(audioSocket.sent.filter((item) => typeof item === 'string')).toHaveLength(1);
   });
 
-  it('keeps client VAD disabled and the sample cursor while only Result reconnects', async () => {
+  it('keeps the client VAD gate and the sample cursor while only Result reconnects', async () => {
     const { session, microphone, resultSocket, audioSocket } = await startSession(true);
     microphone.emit();
     await flush();
@@ -504,10 +700,11 @@ describe('RealtimeTranslationSession reconnects', () => {
     microphone.emit();
     await flush();
 
-    expect(session.getSnapshot()).toMatchObject({ phase: 'recording', audioSdkReady: true, vad: { enabled: false } });
-    // Result reconnect does not insert another audio status or enable client VAD.
+    expect(session.getSnapshot()).toMatchObject({ phase: 'recording', audioSdkReady: true, vad: { enabled: true, gate: 'open' } });
+    // Result reconnect does not insert another audio status or reset the gate.
     expect(audioSocket.sent.map((item) => (typeof item === 'string' ? describeStatus(item) : 'audio frame'))).toEqual([
       'audio.status capturing',
+      'audio.status capturing speech_gate_opened',
       'audio frame',
       'audio frame',
     ]);
@@ -539,7 +736,7 @@ describe('RealtimeTranslationSession reconnects', () => {
     expect(endRequests()).toHaveLength(1);
   });
 
-  it('opens Result first when both sockets closed, and /audio only after Result is ready', async () => {
+  it('opens Result first when both sockets closed, and /audio only after Result is open', async () => {
     const { session, resultSocket, audioSocket } = await startSession();
     FakeSocket.onConnect = () => {};
     resultSocket.serverClose(1006);
@@ -548,16 +745,15 @@ describe('RealtimeTranslationSession reconnects', () => {
     expect(session.getSnapshot()).toMatchObject({ phase: 'reconnecting', resultConnection: 'closed', audioConnection: 'closed' });
 
     const reopenedResult = await reopenedAfter(1_000);
-    reopenedResult.open();
-    await flush();
+    await jest.advanceTimersByTimeAsync(5_000);
     expect(socketKinds()).toEqual(['result', 'audio', 'result']);
 
-    reopenedResult.receive({ type: 'participants.snapshot', data: {} });
+    reopenedResult.open();
     await flush();
     expect(socketKinds()).toEqual(['result', 'audio', 'result', 'audio']);
     expect(session.getSnapshot()).toMatchObject({ phase: 'reconnecting', resultConnection: 'open' });
 
-    latest().accept();
+    latest().open();
     await flush();
     expect(session.getSnapshot()).toMatchObject({ phase: 'recording', audioConnection: 'open' });
   });
@@ -584,12 +780,12 @@ describe('RealtimeTranslationSession reconnects', () => {
     const reason = 'audio_pipeline_activation_rate_limited';
     audioSocket.receive(systemError(1013, reason, 'Audio pipeline reconnect rate limit exceeded.', { retry_after_ms: 3_000 }));
     audioSocket.serverClose(1013, reason);
-    reopenedResult.accept();
+    reopenedResult.open();
     await flush();
     expect(socketKinds()).toEqual(['result', 'audio', 'result']);
     expect(session.getSnapshot()).toMatchObject({ phase: 'reconnecting', resultConnection: 'open' });
 
-    (await reopenedAfter(3_000)).accept();
+    (await reopenedAfter(3_000)).open();
     await flush();
     expect(socketKinds()).toEqual(['result', 'audio', 'result', 'audio']);
     expect(session.getSnapshot()).toMatchObject({ phase: 'recording' });
@@ -606,9 +802,9 @@ describe('RealtimeTranslationSession reconnects', () => {
     expect(socketKinds()).toEqual(['result', 'audio', 'result']);
     expect(opening.detached).toBe(false);
 
-    opening.accept();
+    opening.open();
     await flush();
-    latest().accept();
+    latest().open();
     await flush();
     expect(socketKinds()).toEqual(['result', 'audio', 'result', 'audio']);
     expect(session.getSnapshot()).toMatchObject({ phase: 'recording' });
@@ -618,7 +814,7 @@ describe('RealtimeTranslationSession reconnects', () => {
     const { session, microphone, audioSocket } = await startSession();
     const reason = 'audio_pipeline_activation_rate_limited';
     FakeSocket.onConnect = (socket) => {
-      socket.accept();
+      socket.open();
       socket.receive(systemError(1013, reason, 'Audio pipeline reconnect rate limit exceeded.', { retry_after_ms: 800 }));
       socket.serverClose(1013, reason);
     };
@@ -631,16 +827,16 @@ describe('RealtimeTranslationSession reconnects', () => {
     });
     expect(microphone.capturing).toBe(false);
 
-    FakeSocket.onConnect = (socket) => socket.accept();
+    FakeSocket.onConnect = (socket) => socket.open();
     await reopenedAfter(2_000);
     expect(session.getSnapshot()).toMatchObject({ phase: 'recording' });
     expect(microphone.capturing).toBe(true);
   });
 
-  it('keeps reconnecting when the new Result socket becomes ready and closes in the same tick', async () => {
+  it('keeps reconnecting when the new Result socket opens and closes in the same tick', async () => {
     const { session, microphone, resultSocket } = await startSession();
     FakeSocket.onConnect = (socket) => {
-      socket.accept();
+      socket.open();
       socket.serverClose(1013, 'result_send_failed');
     };
     resultSocket.serverClose(1006);
@@ -653,7 +849,7 @@ describe('RealtimeTranslationSession reconnects', () => {
     });
     expect(microphone.capturing).toBe(true);
 
-    FakeSocket.onConnect = (socket) => socket.accept();
+    FakeSocket.onConnect = (socket) => socket.open();
     await reopenedAfter(2_000);
     expect(socketKinds()).toEqual(['result', 'audio', 'result', 'result']);
     expect(session.getSnapshot()).toMatchObject({ phase: 'recording', resultConnection: 'open' });
@@ -745,7 +941,7 @@ describe('RealtimeTranslationSession reconnects', () => {
     expect(stalled.detached).toBe(true);
     expect(session.getSnapshot()).toMatchObject({ phase: 'reconnecting', audioConnection: 'closed' });
 
-    FakeSocket.onConnect = (socket) => socket.accept();
+    FakeSocket.onConnect = (socket) => socket.open();
     await reopenedAfter(2_000);
     stalled.serverClose(1008, 'audio_pipeline_fenced');
     await flush();
@@ -770,12 +966,25 @@ describe('RealtimeTranslationSession reconnects', () => {
 });
 
 describe('RealtimeTranslationSession on React Native sockets', () => {
-  it('opens both sockets with the Origin header', async () => {
+  it('opens both /v1 sockets with the Origin header and the access token in the Authorization header', async () => {
     await startSession();
-    expect(FakeSocket.instances.map((socket) => socket.options)).toEqual([
-      { headers: { Origin: 'https://app.example.test' } },
-      { headers: { Origin: 'https://app.example.test' } },
+    const headers = { Origin: 'https://app.example.test', Authorization: 'Bearer token-1' };
+    expect(FakeSocket.instances.map((socket) => socket.options)).toEqual([{ headers }, { headers }]);
+    // The token goes in a header, so no credential is in a URL.
+    expect(FakeSocket.instances.map((socket) => socket.url)).toEqual([
+      'wss://example.test/v1/conversations/conversation-1/results',
+      'wss://example.test/v1/audio?conversation_id=conversation-1&audio_format=opus',
     ]);
+    expect(server.requests).toEqual(['POST /v1/conversations', `POST ${SETTINGS_PATH}`, `POST ${TOKEN_PATH}`]);
+  });
+
+  it('sends the same headers again when a socket is reopened while the token is valid', async () => {
+    const { audioSocket } = await startSession();
+    audioSocket.serverClose(1006);
+    const reopened = await reopenedAfter(1_000);
+    expect(reopened.options).toEqual({ headers: { Origin: 'https://app.example.test', Authorization: 'Bearer token-1' } });
+    expect(reopened.url).not.toContain('token');
+    expect(tokenRequests()).toHaveLength(1);
   });
 
   const closesWithoutCode: Array<[string, { code?: number; reason?: string }]> = [
@@ -828,7 +1037,7 @@ describe('RealtimeTranslationSession while starting', () => {
 
   it.each([1001, 1006])('shows the server authorization reason when the native audio socket closes with %i', async (code) => {
     FakeSocket.onConnect = (socket) => {
-      socket.accept();
+      socket.open();
       if (socket.kind !== 'audio') return;
       socket.receive(systemError(1008, 'engine_authentication_invalid', 'engine_authentication_invalid'));
       socket.serverClose(code, 'Stream end encountered');
@@ -851,7 +1060,7 @@ describe('RealtimeTranslationSession while starting', () => {
 
   it('fails the start with the server message when /audio is accepted and then refused', async () => {
     FakeSocket.onConnect = (socket) => {
-      socket.accept();
+      socket.open();
       if (socket.kind !== 'audio') return;
       socket.receive(systemError(1008, 'interpretation_settings_not_found', 'Interpretation settings were not found.'));
       socket.serverClose(1008, 'interpretation_settings_not_found');
@@ -874,7 +1083,7 @@ describe('RealtimeTranslationSession while starting', () => {
 
   it('fails the start instead of reconnecting when Result closes while /audio is opening', async () => {
     FakeSocket.onConnect = (socket) => {
-      if (socket.kind === 'result') socket.accept();
+      if (socket.kind === 'result') socket.open();
       else FakeSocket.instances[0]!.serverClose(1011, 'internal_error');
     };
     const { session } = createSession();
@@ -909,12 +1118,12 @@ describe('RealtimeTranslationSession while starting', () => {
     expect(socketKinds()).toEqual(['result']);
   });
 
-  it('fails the start when Result does not become ready within 10 seconds', async () => {
-    FakeSocket.onConnect = (socket) => socket.open();
+  it('fails the start when Result does not open within 10 seconds', async () => {
+    FakeSocket.onConnect = () => {};
     const { session } = createSession();
     const started = start(session);
     await jest.advanceTimersByTimeAsync(9_999);
-    expect(session.getSnapshot()).toMatchObject({ phase: 'connecting', resultConnection: 'open' });
+    expect(session.getSnapshot()).toMatchObject({ phase: 'connecting', resultConnection: 'connecting' });
     await jest.advanceTimersByTimeAsync(1);
     await started;
 
@@ -1036,17 +1245,18 @@ describe('RealtimeTranslationSession stop', () => {
 
     const stopped = session.stop();
     await flush();
-    expect(timeline).toEqual(['audio.status idle']);
+    // The open gate is closed before idle.
+    expect(timeline).toEqual(['audio.status capturing speech_gate_closed', 'audio.status idle']);
     expect(session.getSnapshot().phase).toBe('stopping');
 
     await jest.advanceTimersByTimeAsync(1_000);
     resultSocket.receive(result('transcript.final', 0, '안녕하세요.'));
     await flush();
     // The transcript is final, but its translation is still missing.
-    expect(timeline).toHaveLength(1);
+    expect(timeline).toHaveLength(2);
     resultSocket.receive(result('translation.final', 0, 'Hello.', 'en-US'));
     await flush();
-    expect(timeline.slice(1)).toEqual(['audio close', `POST ${END_PATH}`]);
+    expect(timeline.slice(2)).toEqual(['audio close', `POST ${END_PATH}`]);
     expect(audioSocket.detached).toBe(true);
     expect(resultSocket.readyState).toBe(FakeSocket.OPEN);
     expect(session.getSnapshot().phase).toBe('stopping');
@@ -1055,7 +1265,7 @@ describe('RealtimeTranslationSession stop', () => {
     resultSocket.receive(result('transcript.final', 1, '마지막 문장.'));
     resultSocket.receive({ type: 'conversation.ended', data: {} });
     await stopped;
-    expect(timeline.slice(3)).toEqual(['result close']);
+    expect(timeline.slice(4)).toEqual(['result close']);
     expect(session.getSnapshot()).toMatchObject({ phase: 'ended', error: null, resultConnection: 'closed', audioConnection: 'closed' });
     expect(session.getSnapshot().rows.map((row) => row.source?.text)).toEqual(['안녕하세요.', '마지막 문장.']);
     expect(endRequests()).toHaveLength(1);
@@ -1169,6 +1379,8 @@ test('permit과 모델키 준비 완료 후 마이크를 시작한다', async ()
   expect(session.getSnapshot().audioConnection).toBe('open');
   expect(session.getSnapshot().phase).toBe('connecting');
   expect(microphone.capturing).toBe(false);
+  // /v1/audio의 엔진 승인도 앱 서버가 발급한 입장권을 쓴다. 앱에는 API 키가 없다.
+  expect(microphone.authorizedWith).toBe('token-1');
   held.open();
   await starting;
   expect(microphone.capturing).toBe(true);
@@ -1181,12 +1393,76 @@ describe('Audio SDK requirement', () => {
     const fetchSpy = jest.spyOn(globalThis, 'fetch');
     expect(session.getSnapshot().audioSdkReady).toBe(false);
     await session.start({ sourceLanguage: 'ko-KR', targetLanguage: 'en-US', clientVad: true });
-    expect(prepare).toHaveBeenCalledWith(false);
-    expect(session.getSnapshot()).toMatchObject({ phase: 'recording', audioSdkReady: true, vad: { enabled: false, mode: 'disabled' } });
-    const settingsCall = fetchSpy.mock.calls.find(([url]) => String(url).endsWith('/interpretation-settings'));
-    expect(JSON.parse(String(settingsCall?.[1]?.body)).transcription.client_vad).toBe(false);
+    expect(prepare).toHaveBeenCalledWith(true);
+    expect(session.getSnapshot()).toMatchObject({ phase: 'recording', audioSdkReady: true, vad: { enabled: true, ready: true, mode: 'silero', gate: 'closed' } });
+    const settingsCall = fetchSpy.mock.calls.find(([url]) => String(url).endsWith('/settings'));
+    expect(JSON.parse(String(settingsCall?.[1]?.body)).transcription.client_vad).toBe(true);
     await session.stop();
     expect(session.getSnapshot().audioSdkReady).toBe(false);
+  });
+
+  it('starts without client VAD when it is turned off, and ignores gate events', async () => {
+    const { session, microphone } = createSession();
+    const prepare = jest.spyOn(microphone, 'prepare');
+    const fetchSpy = jest.spyOn(globalThis, 'fetch');
+    await session.start({ sourceLanguage: 'ko-KR', targetLanguage: 'en-US', clientVad: false });
+    expect(prepare).toHaveBeenCalledWith(false);
+    expect(session.getSnapshot()).toMatchObject({ phase: 'recording', vad: { enabled: false, mode: 'disabled' } });
+    const settingsCall = fetchSpy.mock.calls.find(([url]) => String(url).endsWith('/settings'));
+    expect(JSON.parse(String(settingsCall?.[1]?.body)).transcription.client_vad).toBe(false);
+    const audioSocket = FakeSocket.instances[1]!;
+    microphone.emitChunk('speech_gate_opened', 30);
+    await flush();
+    expect(audioSocket.sent.map((item) => (typeof item === 'string' ? describeStatus(item) : 'audio frame')))
+      .toEqual(['audio.status capturing', 'audio frame']);
+    expect(JSON.parse(audioSocket.sent[0] as string).vad).toEqual({ enabled: false });
+  });
+});
+
+describe('client VAD gate events', () => {
+  function sentStatuses(socket: FakeSocket) {
+    return socket.sent.map((item) => {
+      if (typeof item !== 'string') return 'audio frame';
+      const status = JSON.parse(item) as { boundary_sample: number; mic: { state: string }; vad: object };
+      return { sample: status.boundary_sample, state: status.mic.state, vad: status.vad };
+    });
+  }
+
+  it('sends each gate event before the audio of its chunk and skips empty chunks', async () => {
+    const { microphone, audioSocket } = await startSession(true);
+    microphone.emitChunk(undefined, 30);
+    microphone.emitChunk('speech_gate_opened', 30);
+    microphone.emitChunk(undefined, 30);
+    // The SDK can report the event on a chunk without audio.
+    microphone.emitChunk('speech_gate_closed', 0);
+    microphone.emitChunk(undefined, 30);
+    await flush();
+    expect(sentStatuses(audioSocket)).toEqual([
+      { sample: 0, state: 'capturing', vad: { enabled: true } },
+      'audio frame',
+      { sample: 320, state: 'capturing', vad: { enabled: true, event: 'speech_gate_opened' } },
+      'audio frame',
+      'audio frame',
+      { sample: 960, state: 'capturing', vad: { enabled: true, event: 'speech_gate_closed' } },
+      'audio frame',
+    ]);
+  });
+
+  it.each(['pause', 'stop'] as const)('closes an open gate before %s', async (action) => {
+    server.sendsEnded = false;
+    const { session, microphone, audioSocket } = await startSession(true);
+    microphone.emitChunk('speech_gate_opened', 30);
+    microphone.emitChunk(undefined, 30);
+    await flush();
+    const done = action === 'pause' ? session.pause() : session.stop();
+    await flush();
+    expect(sentStatuses(audioSocket).slice(-2)).toEqual([
+      { sample: 640, state: 'capturing', vad: { enabled: true, event: 'speech_gate_closed' } },
+      { sample: 640, state: action === 'pause' ? 'paused' : 'idle', vad: { enabled: true } },
+    ]);
+    expect(session.getSnapshot().vad.gate).toBe('closed');
+    if (action === 'stop') await jest.advanceTimersByTimeAsync(10_000);
+    await done;
   });
 
   it('rejects non-SDK capture before creating a conversation', async () => {
@@ -1216,7 +1492,7 @@ describe('disabled SDK configuration', () => {
   it('fails before preparing capture or creating a conversation', async () => {
     const microphone = new FakeMicrophone();
     const prepare = jest.spyOn(microphone, 'prepare');
-    const session = new RealtimeTranslationSession({ ...endpoints, audioSdkEnabled: false }, microphone, 'token');
+    const session = new RealtimeTranslationSession({ ...endpoints, audioSdkEnabled: false }, microphone);
     await session.start({ sourceLanguage: 'ko-KR', targetLanguage: 'en-US', clientVad: true });
     await flush();
     expect(session.getSnapshot()).toMatchObject({ phase: 'error', audioSdkReady: false, error: 'Audio SDK is required. Enable audio-sdk before starting a session.' });
@@ -1253,6 +1529,22 @@ describe('Audio SDK denoise controls', () => {
     } });
     expect(microphone.capturing).toBe(true);
     expect(endRequests()).toHaveLength(0);
+  });
+
+  it('unlocks the switch and Start when the session ends during a denoise change', async () => {
+    const { session, microphone, audioSocket } = await startSession();
+    const changing = gate();
+    microphone.setDenoiseEnabled = async (enabled) => { await changing.opened; microphone.denoiseEnabled = enabled; return enabled; };
+    const toggling = session.setDenoiseEnabled(!session.getSnapshot().denoise.enabled);
+    expect(session.getSnapshot().denoise.updating).toBe(true);
+    audioSocket.serverClose(1000, 'conversation_ended');
+    await flush();
+    changing.open();
+    await toggling;
+
+    expect(session.getSnapshot()).toMatchObject({ ...ENDED_BY_SERVER, denoise: { updating: false } });
+    await session.start({ sourceLanguage: 'ko-KR', targetLanguage: 'en-US', clientVad: false });
+    expect(session.getSnapshot().phase).toBe('recording');
   });
 
   it('changes denoise while paused and preserves it for the next session', async () => {

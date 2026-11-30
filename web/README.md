@@ -1,9 +1,9 @@
 # Web Realtime Translation Example
 
-Vite/React 예제입니다. `@tellus-ai/audio-sdk-web` 0.2.5의 Rust WASM 엔진으로 마이크 오디오를 처리하고 Tellus Realtime Speech 서버로 전송합니다.
+A Vite/React example. It processes microphone audio with the Rust WASM engine of `@tellus-ai/audio-sdk-web` 0.3.15 and sends it to the Tellus Realtime Speech server.
 
-See the root [`README.md`](../README.md#api-contract) for the
-Swagger snapshot of the REST and WebSocket contracts used by this example.
+See the root [`README.md`](../README.md#api-contract) for the `/v1` REST and WebSocket contracts used by
+this example.
 
 ## Run
 
@@ -19,46 +19,92 @@ You can also use the development script.
 ./dev.sh
 ```
 
-`npm run setup` 전에 `.env`의 `TELLUS_AUDIO_ENGINE_TOKEN`에 Tellus에서 발급한 설치 토큰을 설정합니다. 설치 토큰은 실행 시 사용하는 OAuth `API_KEY`와 별개입니다. setup은 토큰을 먼저 검사하고 공개 SDK 0.2.5의 고정 커밋을 `.sdk/`에 준비·빌드한 뒤 `npm ci`, SDK 설치기, `prepare:engine`을 순서대로 실행합니다. Node.js 24와 Git이 필요하며 별도 SDK 폴더를 준비할 필요가 없습니다. npm lifecycle 스크립트를 비활성화한 경우에도 SDK 설치기를 직접 실행하여 엔진과 모델 설치를 확인합니다. 다운로드 서버는 `TELLUS_AUDIO_DOWNLOAD_BASE_URL`로 지정합니다. 설치 토큰에 `VITE_` 접두사를 붙이지 않습니다.
+Before `npm run setup`, set `TELLUS_AUDIO_ENGINE_TOKEN` in `.env` to the install token issued by Tellus. The install token is separate from `API_KEY` (the API key issued in the Tellus API Console), which the example uses at runtime. Setup checks the token first, prepares and builds the pinned commit of the public SDK 0.3.15 in `.sdk/`, and then runs `npm ci`, the SDK installer, and `prepare:engine` in that order. You need Node.js 24 and Git; you do not have to prepare a separate SDK folder. Setup runs the SDK installer directly, so the engine and model installation is checked even when npm lifecycle scripts are disabled. Set the download server with `TELLUS_AUDIO_DOWNLOAD_BASE_URL`. Do not add a `VITE_` prefix to the install token.
 
-SDK의 `vendor/web`에 엔진 `.mjs`·`.wasm`과 암호화 모델이 준비되어 있어야 합니다. `prepare:engine`은 SDK의 자산 복사 도구로 `public/tellus-audio/`를 생성하며 `dev`와 `build` 전에 자동 실행됩니다. 엔진 또는 SDK를 변경했으면 먼저 SDK를 다시 빌드합니다. 배포 서버의 모델 키 등록은 복사한 모델 manifest의 `keyId`와 일치해야 합니다.
+The engine `.mjs` and `.wasm` files and the encrypted models must be ready in `vendor/web` of the SDK. `prepare:engine` creates `public/tellus-audio/` with the asset copy tool of the SDK, and runs automatically before `dev` and `build`. If you changed the engine or the SDK, rebuild the SDK first. The model key registered on the deployment server must match the `keyId` in the copied model manifest.
 
-`.npmrc`의 `install-links=true`로 `.sdk/platforms/web` 패키지를 앱의 `node_modules`에 복사 설치합니다. SDK가 사용하는 엔진은 **0.3.4**입니다. 다운로드 서버는 `wasm32-emscripten` archive와 `.sha256` 파일을 모두 허용하고 게시해야 합니다. `.sdk/`는 setup이 관리하는 로컬 빌드 캐시이며 다른 SDK 버전이 들어 있으면 삭제 후 `npm run setup`을 다시 실행합니다.
+With `install-links=true` in `.npmrc`, the `.sdk/platforms/web` package is installed as a copy in the app's `node_modules`. The SDK uses engine **0.4.15**. The download server must allow and publish both the `wasm32-emscripten` archive and its `.sha256` file. `.sdk/` is a local build cache that setup manages. If it holds another SDK version, delete it and run `npm run setup` again.
 
-Set an OAuth access token in `API_KEY` in `.env`, select two different languages, and start the session.
-The token cannot be entered or changed in the browser UI. Restart the development server after changing
-environment variables.
+Set the API key issued in the Tellus API Console in `API_KEY` in `.env`, select two different languages, and start the session.
+The development server reads the key and keeps it; the key is not sent to the browser and cannot be entered or
+changed in the browser UI. Restart the development server after changing environment variables.
 
-The UI shows **Audio SDK: 사용 중 / 사용하지 않음** from the configured audio processing mode, independently of capture readiness. Start requires a
+The UI shows the **Audio SDK** status line (in use / not in use) from the configured audio processing mode, independently of capture readiness. Start requires a
 successfully initialized audio-sdk capture; missing or failed SDK initialization is a session error before
-a Conversation is created. Client VAD is disabled in both the SDK and interpretation settings
-(`vadEnabled: false`, `client_vad: false`), and the browser does not load the Silero model. SDK mode is enabled
-by default, so the VAD toggle is OFF and disabled before Start and after Stop or a session error. Set
-`VITE_TELLUS_AUDIO_SDK_ENABLED=false` in `.env` to disable SDK mode and allow VAD selection.
-SDK-disabled sessions still fail to start. `audioSdkReady` tracks capture readiness separately and never
-unlocks the VAD toggle.
+a Conversation is created. Set `VITE_TELLUS_AUDIO_SDK_ENABLED=false` in `.env` to see that error; SDK-disabled
+sessions always fail to start.
 
-## 엔진과 환경
+Client VAD is on by default. The SDK runs VAD on the microphone (`vadEnabled: true`, loading `models/vad.temc`), the
+interpretation settings save `client_vad: true`, and each SDK gate change is sent as an `audio.status` with
+`vad.event` (`speech_gate_opened` / `speech_gate_closed`) before that chunk's audio. An open gate is closed with
+`speech_gate_closed` before Pause and Stop. Client VAD avoids a speech-service behavior where a stream that starts
+with exact-zero samples can attach the next sentence's first word to the previous final. Turn the
+**Voice Activity Detection** toggle off before Start to send every frame and leave the speech boundaries to the speech recognizer's own endpointing; the toggle
+is locked while a session is active.
 
-- HTTP 기본값: `https://stgrtsapi.tellus.ai.kr`
-- WebSocket 기본값: `wss://stgrtsapi.tellus.ai.kr`
-- 전송: Rust Opus, 16 kHz, mono, 20 ms
-- `VITE_TELLUS_AUDIO_ASSET_BASE`: 엔진·ORT·암호화 모델 자산의 기준 URL. 기본값은 문서 URL 기준 `tellus-audio/`입니다.
-- `VITE_TELLUS_DENOISE=true`: FastEnhancer를 활성화합니다. 기본값은 `false`입니다.
+## Engine and Environment
 
-Start 버튼에서 AudioContext를 준비한 뒤 `/audio`의 엔진 permit을 검증하고 HPKE 모델 키를 적용합니다. 암호화 모델 복호화와 모델 로드는 Rust 엔진에서 수행하며 승인 완료 뒤 마이크를 시작합니다. OAuth 토큰이나 모델 콘텐츠 키를 SDK 자산에 포함하지 않습니다.
+- HTTP default: `https://public.speech.tellus.ai.kr`
+- WebSocket default: `wss://public.speech.tellus.ai.kr`
+- Transport: Rust Opus, 16 kHz, mono, 20 ms
+- `VITE_TELLUS_AUDIO_ASSET_BASE`: the base URL of the engine, ORT, and encrypted model assets. The default is `tellus-audio/`, relative to the document URL.
+- `VITE_TELLUS_DENOISE=true`: turns on DeepFilterNet3 denoise. The default is `false`. When it is on, it runs in `denoiseMode: 'close_talk'`: only sound close to the microphone passes, far sound becomes silence, and the delay grows by about 330 ms. The values are the engine defaults, written out in `DENOISE_SETTINGS` in `src/audio/BrowserMicrophone.ts` (`closeTalkThresholdDb` 30, `denoiseAttenuationLimitDb` 12, `closeTalkHoldMs` 250, `closeTalkKeepGapDb` 4, `closeTalkLevelMarginDb` 2, `closeTalkLevelMinDbfs` -20). Lower the threshold or switch to `'general'` if a speaker farther away is cut.
 
-AudioWorklet은 브라우저가 제공한 입력 프레임을 Worker로 전달합니다. Rust가 LPF·resample·AEC·FastEnhancer·DSP·limiter·Silero·Opus를 처리합니다. 브라우저 마이크의 echo cancellation, noise suppression, auto gain control은 비활성화합니다. ORT Web `1.24.1`은 Worker에서 single-thread WASM으로 실행합니다. `SharedArrayBuffer`와 교차 출처 격리 헤더는 필요하지 않습니다.
+The Start button prepares the AudioContext, then verifies the engine permit from `/v1/audio` and applies the HPKE model key. The Rust engine decrypts and loads the encrypted models, and the microphone starts once the approval completes. Neither the API key nor the model content key is included in the SDK assets.
 
-Silero 기본 positive/negative threshold는 `0.5` / `0.35`, silence는 `550 ms`, pre-speech는 `500 ms`입니다. SDK가 반환한 gate 전이만 UI와 `audio.status`에 반영하며 해당 오디오보다 먼저 전송합니다. gate가 닫혀도 오디오 전송을 유지합니다. SDK 출력의 `validSampleCount`는 마지막 패딩 프레임의 실제 샘플 수를 나타냅니다.
+The AudioWorklet passes the input frames that the browser provides to a Worker. Rust handles LPF, resampling, AEC, DeepFilterNet3, DSP, the limiter, Silero, and Opus. Echo cancellation, noise suppression, and auto gain control of the browser microphone are turned off. ORT Web `1.24.1` runs as single-thread WASM in the Worker. Neither `SharedArrayBuffer` nor cross-origin isolation headers are needed.
 
-마이크는 HTTPS 또는 localhost에서 사용할 수 있습니다. 배포 origin은 Realtime Speech 서버에서 허용되어야 합니다. 탭이 숨겨지면 승인을 취소하고, 다시 보일 때 새 permit을 얻어 마이크를 재개합니다. SDK 초기화는 클릭 전에 가능하며 AudioContext는 캡처를 시작할 때 재개합니다.
+The Silero defaults are a positive/negative threshold of `0.5` / `0.35`, `550 ms` of silence, and `500 ms` of pre-speech. Only the gate transitions that the SDK returns are shown in the UI and sent in `audio.status`, ahead of the audio they apply to. Audio keeps being sent while the gate is closed. `validSampleCount` in the SDK output is the number of real samples in the last, padded frame.
 
-`API_KEY`는 빌드 시 클라이언트 번들에 포함됩니다. 브라우저에 배포하는 값에는 짧은 유효기간과 제한된 권한의 OAuth 토큰을 사용합니다.
+The microphone works on HTTPS or localhost. The deployment origin must be allowed by the Realtime Speech server. When the tab is hidden, the approval is revoked; when it is visible again, the example gets a new permit and resumes the microphone. The SDK can initialize before the click, and the AudioContext resumes when capture starts.
 
-관련 공식 문서: [AudioWorklet 입력 프레임](https://developer.mozilla.org/en-US/docs/Web/API/AudioWorkletProcessor/process), [ORT WASM 환경 설정](https://onnxruntime.ai/docs/tutorials/web/env-flags-and-session-options.html), [Emscripten Asyncify](https://emscripten.org/docs/porting/asyncify.html).
+`API_KEY` is not in the browser bundle. Only the processes of the development server (`npm run dev`) and the preview server (`npm run preview`) read it. The bundle records only whether a key is set (`VITE_API_KEY_CONFIGURED`).
 
-**Noise Reduction (Denoise)** 스위치로 Start 전과 녹음·일시정지 중에 SDK FastEnhancer를 켜고 끌 수 있습니다. 기본값은 꺼짐이며 `VITE_TELLUS_DENOISE=true`로 초기값을 켤 수 있습니다. `setDenoiseEnabled()` 적용 후 `getStatus()`로 확인한 값을 **Audio SDK denoise**에 표시합니다. 시작 전에는 선택값을 별도로 표시하며, Stop 후 다음 세션에도 선택값을 유지합니다. 적용 실패는 번역을 종료하지 않고 오류로 표시합니다.
+## API key and access tokens
+
+Anything a browser holds can be read by whoever opens the page, so the browser never gets the API key. The
+key stays in the Vite development and preview server, and the browser gets an access token that opens one
+Conversation for 15 minutes:
+
+```text
+Browser                              Example server (Vite)                 Tellus
+POST /__tellus/api/v1/conversations ------> + Authorization: Bearer <API key> ---> POST /v1/conversations
+POST /__tellus/api/v1/conversations/{id}/settings ------------------------------> POST /v1/conversations/{id}/settings
+POST /__tellus/api/v1/access-tokens --------------------------------------------> POST /v1/access-tokens
+        <------------------------------------- { access_token, expires_at_ms }
+WS /v1/conversations/{id}/results?token=<access token> ------------------------------------------> Tellus
+WS /v1/audio?conversation_id={id}&audio_format=opus&token=<access token> -------------------------> Tellus
+POST /__tellus/api/v1/conversations/{id}/end -----------------------------------> POST /v1/conversations/{id}/end
+```
+
+- `scripts/conversation-api-middleware.cjs` is the server side. It forwards exactly these four calls to
+  `VITE_REALTIME_SPEECH_HTTP_URL` and adds the API key; any other path under `/__tellus/api` is `404`. It
+  returns the status and the body of Tellus unchanged, and answers `502` when Tellus could not be reached and
+  `504` when it did not answer within 15 seconds.
+- The browser sends no credential on these calls. The middleware accepts them only from this page: the
+  `Origin` has to be its own, and the request has to carry the `X-Tellus-Example-Api: 1` header. The page must be
+  opened by `localhost` or an IP address: an Origin with another name is refused, so that a site cannot point its
+  name at this computer (DNS rebinding). The recording download route applies the same rule.
+- The WebSockets go from the browser straight to Tellus. A browser cannot set headers on a WebSocket, and the
+  server refuses an API key in a URL, so both open with the access token in `token=`.
+- A token opens only this Conversation. `src/api/accessTokens.ts` keeps the current one and asks for the next
+  when it is asked for a token that has less than a minute left: for a reconnect, and for each engine
+  approval (`audio.authenticate`, `engine.renew`) that the audio SDK sends on `/v1/audio`. An open WebSocket
+  is not closed when its token expires.
+
+The middleware accepts calls from this computer only (loopback). With `vite --host` or `vite preview --host`,
+other machines can open the page but get `403` from these routes until their IP addresses are listed,
+comma-separated, in `TELLUS_EXAMPLE_API_CLIENTS` in `.env`. The development server logs each refused address
+once. The check comes before anything else, so a refused caller does not learn which routes exist.
+
+**This middleware is the part to replace with your own backend.** It runs only in `npm run dev` and
+`npm run preview`; the static files in `dist/` contain no key and cannot start a session without a server that
+provides the same four routes. The address check is a development safeguard: the middleware does not know who
+its caller is. A real backend checks its own login session first, and then makes these calls for that user.
+
+Related official documentation: [AudioWorklet input frames](https://developer.mozilla.org/en-US/docs/Web/API/AudioWorkletProcessor/process), [ORT WASM environment settings](https://onnxruntime.ai/docs/tutorials/web/env-flags-and-session-options.html), [Emscripten Asyncify](https://emscripten.org/docs/porting/asyncify.html).
+
+The **Noise Reduction (Denoise)** switch turns SDK denoise (DeepFilterNet3) on and off before Start and while recording or paused. It is off by default; `VITE_TELLUS_DENOISE=true` turns it on at start. After `setDenoiseEnabled()` applies a change, **Audio SDK denoise** shows the value read back with `getStatus()`. Before Start it shows the selection separately, and the selection is kept for the next session after Stop. A failure to apply is shown as an error and does not end the translation.
 
 ## Error Handling and Reconnects
 
@@ -71,21 +117,23 @@ The session follows
 | --- | --- |
 | `system.error` on either socket | Keeps it as that socket's last error. Nothing is shown until the socket closes. |
 | `conversation.ended`, close `1000`, or `1008` with `conversation_ended` or `conversation_not_found` | Shows the Conversation as `ended` and stops. No reconnect and no `POST /end`. |
-| `1008` with `audio_connection_replaced` | Stops with an error and leaves the Conversation open for the other device or tab. |
-| Any other `1008` | Stops with the server message and calls `POST /end`. |
+| `1008` with `audio_connection_replaced` or `results_connection_replaced` | Stops with an error and leaves the Conversation open for the other device or tab. |
+| Any other `1008`, including `auth_failed` | Stops with the server message and calls `POST /end`. |
+| `4401` | The server no longer accepts the API key. Stops with an error; reconnecting with the same key cannot succeed. |
 | `1012` | Reopens the socket after a random 0.5–2 seconds, then backs off. |
 | Any other close code, including `1006`, `1011`, and `1013` | Reopens the socket after 1, 2, 5, 10, then every 30 seconds, or after `retry_after_ms` when that is longer. A socket that closes while a reconnect is already waiting is reopened by that reconnect. |
 | A socket closes, or is not usable within 10 seconds, while starting (until both sockets are open and the microphone has started, that is, before the status is `recording`) | The start fails. Nothing is reconnected. |
-| Only the Result WebSocket closed | Recording and `/audio` continue. Only Result is reopened. |
-| `/audio` closed | Pauses the microphone and shows `reconnecting`. On the new socket a fresh native permit is required before capture resumes, and the wire sample cursor restarts at 0. The example sends an `audio.status` when authorization completes, which the server may ignore because no audio has arrived yet; Client VAD stays disabled while audio frames continue. A session that was paused stays paused. |
-| Both sockets closed | Opens Result first and `/audio` after `participants.snapshot`. |
+| Only the Result WebSocket closed | Recording and `/v1/audio` continue. Only Result is reopened. |
+| `/v1/audio` closed | Pauses the microphone and shows `reconnecting`. On the new socket a fresh native permit is required before capture resumes, and the wire sample cursor restarts at 0. The example sends an `audio.status` when authorization completes, which the server may ignore because no audio has arrived yet; with client VAD the gate starts closed on the new socket and the next speech sends `speech_gate_opened` again. A session that was paused stays paused. |
+| Both sockets closed | Opens Result first and `/v1/audio` once Result is open. Neither socket sends a ready message. |
+| The access token is about to expire when a reconnect starts | Issues a new one first. `404` or `410` from that request shows the Conversation as `ended`; `503` or no response moves to the next backoff step; any other status stops with the server message. |
 | A reconnect attempt is not usable within 10 seconds, or closes again | Moves to the next backoff step. The steps start over after both sockets stayed open for 30 seconds. |
 | Browser `online` event | A reconnect that is waiting runs at once. `offline` is ignored. |
-| Result reconnected | Shows the results that arrive from then on. Results sent while the Result WebSocket was closed are not recovered. |
-| Stop | Sends `speech_gate_closed` (if the gate is open) and `idle`, waits up to 2 seconds for the last finals, closes `/audio`, calls `POST /end`, and keeps Result open until `conversation.ended` or for 5 more seconds. |
-| REST `503` | Retries after 1, 2, and 5 seconds. A request that gets no response, which includes the 15-second request timeout, is retried only for `POST /end`. `POST /end` treats `410` and `404` as ended. When every retry fails, the example gives up; if the request was `POST /end`, the Conversation stays open until its state expires 24 hours after creation. |
+| Result reconnected | Connects with `after_order_seq` set to the last row that has its final transcript and translation. The server sends the finals stored after it again, so finals missed while the socket was closed arrive; previews from that time are lost. |
+| Stop | Sends `speech_gate_closed` (if the gate is open) and `idle`, waits up to 2 seconds for the last finals, closes `/v1/audio`, calls `POST /end`, and keeps Result open until `conversation.ended` or for 5 more seconds. |
+| REST `503` | Retries after 1, 2, and 5 seconds. A request that gets no response, which includes the 15-second request timeout and a `502` or `504` from the example server, is retried only for `POST /end` and `POST /v1/access-tokens`. `POST /end` treats `410` and `404` as ended. When every retry fails, the example gives up; if the request was `POST /end`, the Conversation stays open until its state expires 24 hours after creation. |
 
-A reconnect shows only in the status (`reconnecting` while `/audio` is down) and in the connection state of
+A reconnect shows only in the status (`reconnecting` while `/v1/audio` is down) and in the connection state of
 each socket. The close code and reason are not shown. `error` holds the message that stopped the session; a
 malformed message on the Result WebSocket also sets it, and the session continues.
 
@@ -93,17 +141,24 @@ Source files:
 
 - `src/realtime/closePolicy.ts`: what each close means, and the backoff steps.
 - `src/realtime/RealtimeTranslationSession.ts`: sockets, reconnects, and the Stop sequence.
-- `src/realtime/resultParser.ts`: `system.error` and `participants.snapshot`.
-- `src/realtime/transcriptReducer.ts`: `awaitsFinal` tells which rows Stop still waits for.
-- `src/api/conversationApi.ts` and `src/api/httpClient.ts`: `POST /end` statuses and `503` retries.
+- `src/realtime/resultParser.ts`: the result item arrays and `system.error`.
+- `src/realtime/transcriptReducer.ts`: `awaitsFinal` tells which rows Stop still waits for, and
+  `lastCompleteOrderSeq` gives the `after_order_seq` of a reconnect.
+- `src/api/conversationApi.ts` and `src/api/httpClient.ts`: the `/v1` routes, `POST /end` statuses, and `503`
+  retries.
+- `src/api/accessTokens.ts`: the access token of the Conversation.
+- `scripts/conversation-api-middleware.cjs`: the server routes that hold the API key. `npm run test:api-server`
+  checks them.
 
 Not implemented:
 
 - Reconnecting when no result arrives for 20 seconds while the speaker is talking.
-- Watching `bufferedAmount` on `/audio`.
-- Reconnecting `/audio` after 10 minutes without audio.
-- Filling in finals missed while the Result WebSocket was closed, with `GET /conversations/{id}/messages`.
-  [Reconnecting after a disconnect](../README.md#reconnecting-after-a-disconnect) describes how.
+- Watching `bufferedAmount` on `/v1/audio`.
+- Reconnecting `/v1/audio` after 10 minutes without audio.
+- Reading `GET /v1/conversations/{id}/results` for a final that is still missing right after a reconnect.
+  [Reconnecting after a disconnect](../README.md#reconnecting-after-a-disconnect) describes when that happens.
+- Three languages, `"auto"`, translated speech (`tts.completed`), and the company dictionary. The example
+  ignores the messages of those features.
 - Calling `POST /end` when the tab is closed. It is called on Stop, when the component unmounts, and when the
   session stops with an error, unless the close was `audio_connection_replaced` or the server had already
   reported the Conversation as ended.
@@ -113,7 +168,7 @@ Not implemented:
 Replace `src/components/` and `src/styles.css` to apply your own design. API, WebSocket, and audio processing
 are encapsulated behind `useRealtimeTranslation()`.
 
-SDK 연결점은 `src/audio/BrowserMicrophone.ts`, 자산 URL은 `src/config/browserEngineAssets.ts`입니다. VAD UI는 `src/components/VADControl.tsx`와 `src/audio/vad/VADTypes.ts`에 있습니다. 오디오 처리와 모델 추론 코드는 SDK와 공통 Rust 엔진에 있습니다.
+The SDK is wired in `src/audio/BrowserMicrophone.ts`, and the asset URLs are in `src/config/browserEngineAssets.ts`. The VAD UI is in `src/components/VADControl.tsx` and `src/audio/vad/VADTypes.ts`. The audio processing and model inference code lives in the SDK and the shared Rust engine.
 
 ## Verification
 
@@ -121,9 +176,9 @@ SDK 연결점은 `src/audio/BrowserMicrophone.ts`, 자산 URL은 `src/config/bro
 npm run verify:pre-commit
 ```
 
-## 실제 브라우저 엔진 검증
+## Real Browser Engine Test
 
-`test:engine-browser`는 공개 CI 테스트 서명 키로 빌드한 엔진과 그 테스트용 CEK로 패키징한 모델이 필요합니다. 릴리스 엔진이나 운영 키를 사용하지 않습니다.
+`test:engine-browser` needs an engine built with the public CI test signing key and models packaged with its test CEK. It does not use the release engine or production keys.
 
 ```bash
 TELLUS_ENGINE_TEST_LICENSE=1 \
@@ -131,25 +186,27 @@ TELLUS_TEST_MODEL_KEY_FILE=/absolute/path/to/test-content-key.txt \
 npm run test:engine-browser
 ```
 
-이미 설치된 Chromium을 사용할 때는 `TELLUS_CHROMIUM_PATH`를 실행 파일 경로로 지정합니다. 테스트는 브라우저를 다운로드하지 않습니다. 임시 빌드와 결과는 `TMPDIR` 아래에 생성합니다.
+To use a Chromium that is already installed, set `TELLUS_CHROMIUM_PATH` to its executable path. The test does not download a browser. Temporary builds and results are written under `TMPDIR`.
 
-이 테스트는 실제 production 웹 번들, AudioWorklet, ORT, Rust WASM, 암호화 FE/Silero, Opus를 실행합니다. localhost 서버는 테스트 permit·HPKE 키·REST·번역 결과만 제공합니다. 승인 전 입력 차단, 마이크 OS DSP 비활성화, pause/resume/reset, 재생과 취소, VAD 전이, 재연결·승인 거절 후 출력 차단을 검증합니다. 테스트 서버의 번역 문장은 외부 번역 서비스 검증 결과가 아닙니다.
+The test runs the real production web bundle, AudioWorklet, ORT, Rust WASM, the encrypted FE and Silero models, and Opus. The localhost server provides only the test permit, the HPKE key, REST, and translation results. It verifies that input is blocked before approval, that the OS DSP of the microphone is turned off, pause/resume/reset, playback and its cancellation, VAD transitions, and that output is blocked after a reconnect or a denied approval. The translated sentences from the test server are not results checked against an external translation service.
 
-## 기존 서버 계약 Smoke Test
+## Server Contract Smoke Test
 
-이 스크립트는 SDK를 경유하지 않는 기존 서버 PCM16 계약 검사입니다. 실제 엔진 검증에는 `test:engine-browser`를 사용합니다.
+This script checks the `/v1` server contract with PCM16, without going through the SDK. Use `test:engine-browser` to test the real engine.
 
-The test uses `API_KEY` from `.env` only as a Bearer token and never prints it. It creates a Conversation,
-verifies both WebSocket connections and PCM16 transmission, and then terminates the Conversation in `finally`.
+The test runs in Node.js, in the place of the example server and the browser together. It uses `API_KEY`
+from `.env` only as a Bearer token and never prints it. It creates a Conversation, saves its settings, issues
+an access token, checks that the server accepts both WebSocket connections with that token and the PCM16 audio, and then
+terminates the Conversation in `finally`.
 
 ```bash
 npm run test:live
 ```
 
-## 로컬 캡처 음성 다운로드
+## Downloading Captured Audio
 
-**Start → Stop → Download Audio** 순서로 SDK가 캡처한 음성을 `tellus-recording-<timestamp>.ogg` 파일로 저장합니다. SDK의 기존 Opus 전송 프레임을 Ogg 컨테이너에 저장하므로 번역용 오디오 전송 설정은 그대로 유지합니다. 저장 위치는 **Vite 개발·preview 서버를 실행하는 Mac의 `~/download`**이며, 현재 Mac에서는 `/Users/lucas/download`입니다. 서버가 소문자 `download` 폴더를 생성해 저장하고 완료 후 실제 경로를 표시합니다. 기존 파일을 덮어쓰지 않습니다.
+Press **Start → Stop → Download Audio** to save the audio that the SDK captured as a `tellus-recording-<timestamp>.ogg` file. The file puts the existing Opus transport frames of the SDK in an Ogg container, so the audio transport settings for translation stay the same. It is saved in **`~/download` on the Mac that runs the Vite development or preview server** (for example `/Users/<user>/download`). The server creates the lowercase `download` folder, saves the file there, and shows the real path when it is done. It does not overwrite existing files. Like the API calls, a save is accepted only from this Mac (loopback) and from the addresses in `TELLUS_EXAMPLE_API_CLIENTS`.
 
-파일 저장은 로컬 Vite 서버의 `/__tellus/recordings/` middleware가 처리합니다. `npm run dev` 또는 `npm run preview`로 로컬 서버를 실행해야 하며, 정적 웹 호스팅만으로는 Mac에 파일을 저장할 수 없습니다. 서버 연결 또는 저장에 실패하면 오류를 표시하며 브라우저의 기본 다운로드 폴더로 우회하지 않습니다.
+The `/__tellus/recordings/` middleware of the local Vite server saves the file. Run the local server with `npm run dev` or `npm run preview`; static web hosting alone cannot save a file on the Mac. If the server cannot be reached or the save fails, the example shows an error and does not fall back to the default download folder of the browser.
 
-Pause/Resume과 재연결 전후에 캡처된 음성은 한 파일에 포함됩니다. 캡처하지 않은 일시정지·연결 중단 시간은 파일에 포함되지 않습니다. 세션 오류로 종료해도 이미 캡처된 음성은 다운로드할 수 있습니다. 음성은 메모리에 보관하며 다음 Start 또는 페이지 종료 시 지워집니다. 보관하려면 새 세션을 시작하기 전에 다운로드하세요.
+Audio captured before and after Pause/Resume and reconnects goes into one file. Time that was not captured, while paused or disconnected, is not in the file. If the session ends with an error, the audio already captured can still be downloaded. The audio is kept in memory and cleared on the next Start or when the page closes. To keep it, download it before you start a new session.

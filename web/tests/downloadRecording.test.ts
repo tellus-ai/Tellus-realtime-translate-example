@@ -27,7 +27,7 @@ describe('web recording download to the Mac', () => {
   it('reports when the local server does not provide the recording writer', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, json: async () => { throw new Error('Not JSON'); } }));
     await expect(downloadRecording({ fileName: 'tellus-recording-test.ogg', data: new Uint8Array([1]) }))
-      .rejects.toThrow('로컬 개발 서버');
+      .rejects.toThrow('local development server');
   });
 
   it('reports connection failures without falling back to another download location', async () => {

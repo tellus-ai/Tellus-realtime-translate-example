@@ -47,14 +47,14 @@ it('does not treat an embedded production bundle as a Mac server', async () => {
   jest.replaceProperty(Constants, 'expoConfig', { name: 'Test', slug: 'test' });
   jest.mocked(TurboModuleRegistry.get).mockReturnValue({ getConstants: () => ({ scriptURL: 'file:///app/main.jsbundle' }) });
   await expect(downloadRecording({ fileName: 'tellus-recording-test.ogg', data: new Uint8Array([1]) }))
-    .rejects.toThrow('로컬 Expo 개발 서버');
+    .rejects.toThrow('local Expo development server');
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
 it('explains that a local Expo server is needed when no Mac host is configured', async () => {
   jest.replaceProperty(Constants, 'expoConfig', { name: 'Test', slug: 'test' });
   await expect(downloadRecording({ fileName: 'tellus-recording-test.ogg', data: new Uint8Array([1]) }))
-    .rejects.toThrow('로컬 Expo 개발 서버');
+    .rejects.toThrow('local Expo development server');
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
@@ -70,5 +70,5 @@ it('preserves captured bytes for retry after a host write error', async () => {
 it('reports an unavailable download writer without saving to the device instead', async () => {
   fetchMock.mockResolvedValue({ ok: false, json: async () => { throw new Error('Not JSON'); } });
   await expect(downloadRecording({ fileName: 'tellus-recording-test.ogg', data: new Uint8Array([1]) }))
-    .rejects.toThrow('Mac의 Expo 개발 서버');
+    .rejects.toThrow('Expo development server on the Mac');
 });

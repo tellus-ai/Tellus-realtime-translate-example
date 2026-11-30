@@ -26,13 +26,12 @@ export function TranslationExample() {
   const realtime = useRealtimeTranslation();
   const [sourceLanguage, setSourceLanguage] = useState('ko-KR');
   const [targetLanguage, setTargetLanguage] = useState('en-US');
-  const [vadSelected, setVadSelected] = useState(false);
+  const [clientVad, setClientVad] = useState(true);
   const [downloading, setDownloading] = useState(false);
   const [downloadMessage, setDownloadMessage] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const audioSdkEnabled = realtimeSpeechConfig.audioSdkEnabled !== false;
-  const clientVad = vadSelected && !audioSdkEnabled;
-  const tokenConfigured = Boolean(realtimeSpeechConfig.accessToken);
+  const apiKeyConfigured = realtimeSpeechConfig.apiKeyConfigured;
   const active = ['creating', 'configuring', 'connecting', 'recording', 'paused', 'reconnecting', 'stopping'].includes(realtime.phase);
   const busy = ['creating', 'configuring', 'connecting', 'stopping'].includes(realtime.phase);
 
@@ -40,7 +39,7 @@ export function TranslationExample() {
     setDownloading(true);
     setDownloadMessage(null);
     setDownloadError(null);
-    try { setDownloadMessage(`저장 완료: ${await realtime.downloadAudio()}`); }
+    try { setDownloadMessage(`Saved: ${await realtime.downloadAudio()}`); }
     catch (error) { setDownloadError(error instanceof Error ? error.message : String(error)); }
     finally { setDownloading(false); }
   }
@@ -52,17 +51,17 @@ export function TranslationExample() {
         <Text style={styles.title}>Realtime Translation Example</Text>
         <Text style={styles.description}>Replace the components in this area to apply your own design.</Text>
 
-        {!tokenConfigured ? <Text style={styles.error}>Set API_KEY in mobile/.env.</Text> : null}
+        {!apiKeyConfigured ? <Text style={styles.error}>Set API_KEY in mobile/.env and restart the Expo development server.</Text> : null}
 
         <LanguageButtons label="Source Language" selected={sourceLanguage} disabled={active} onChange={setSourceLanguage} />
         <LanguageButtons label="Target Language" selected={targetLanguage} disabled={active} onChange={setTargetLanguage} />
 
-        <VADToggle enabled={clientVad} disabled={active} audioSdkEnabled={audioSdkEnabled} onChange={setVadSelected} />
+        <VADToggle enabled={clientVad} disabled={active} onChange={setClientVad} />
         <DenoiseToggle snapshot={realtime.denoise} disabled={busy || realtime.phase === 'reconnecting'} audioSdkEnabled={audioSdkEnabled}
           onChange={(enabled) => void realtime.setDenoiseEnabled(enabled)} />
 
         <View style={styles.controls}>
-          <ActionButton label="Start" disabled={active || downloading || !tokenConfigured || realtime.denoise.updating} onPress={() => {
+          <ActionButton label="Start" disabled={active || downloading || !apiKeyConfigured || realtime.denoise.updating} onPress={() => {
             setDownloadMessage(null); setDownloadError(null);
             void realtime.start({ sourceLanguage, targetLanguage, clientVad });
           }} />
@@ -73,15 +72,15 @@ export function TranslationExample() {
           <ActionButton label={downloading ? 'Saving…' : 'Download Audio'} disabled={active || !realtime.recordingAvailable || downloading} onPress={() => void downloadAudio()} />
         </View>
 
-        <Text style={styles.phase}>Stop 후 SDK 캡처 음성을 Mac의 ~/download 폴더에 Ogg(Opus) 파일로 저장합니다.</Text>
+        <Text style={styles.phase}>After Stop, Download Audio saves the audio that the SDK captured to ~/download on the Mac as an Ogg (Opus) file.</Text>
         {downloadMessage ? <Text style={styles.phase} accessibilityLiveRegion="polite">{downloadMessage}</Text> : null}
         {downloadError ? <Text style={styles.error} accessibilityRole="alert">{downloadError}</Text> : null}
 
         <ConnectionStatus result={realtime.resultConnection} audio={realtime.audioConnection} />
         <Text style={styles.phase}>Status: {realtime.phase}</Text>
-        <Text style={styles.phase}>Audio SDK: {audioSdkEnabled ? '사용 중' : '사용하지 않음'}</Text>
+        <Text style={styles.phase}>Audio SDK: {audioSdkEnabled ? 'in use' : 'not in use'}</Text>
         <DenoiseStatus snapshot={realtime.denoise} audioSdkEnabled={audioSdkEnabled} />
-        <VADStatus snapshot={realtime.vad} audioSdkEnabled={audioSdkEnabled} />
+        <VADStatus snapshot={realtime.vad} />
         {realtime.error ? <Text style={styles.error}>{realtime.error}</Text> : null}
         <TranslationList rows={realtime.rows} targetLanguage={targetLanguage} />
       </ScrollView>

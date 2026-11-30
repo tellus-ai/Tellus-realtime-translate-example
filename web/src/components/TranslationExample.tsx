@@ -24,13 +24,13 @@ export function TranslationExample() {
   const realtime = useRealtimeTranslation();
   const [sourceLanguage, setSourceLanguage] = useState('ko-KR');
   const [targetLanguage, setTargetLanguage] = useState('en-US');
-  const [vadSelected, setVadSelected] = useState(false);
+  const [vadSelected, setVadSelected] = useState(true);
   const [downloading, setDownloading] = useState(false);
   const [downloadMessage, setDownloadMessage] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const audioSdkEnabled = realtimeSpeechConfig.audioSdkEnabled !== false;
-  const clientVad = vadSelected && !audioSdkEnabled;
-  const tokenConfigured = Boolean(realtimeSpeechConfig.accessToken);
+  const clientVad = vadSelected;
+  const tokenConfigured = realtimeSpeechConfig.apiKeyConfigured;
   const active = ['preparing-audio', 'creating', 'configuring', 'connecting', 'recording', 'paused', 'reconnecting', 'stopping'].includes(realtime.phase);
   const busy = ['preparing-audio', 'creating', 'configuring', 'connecting', 'stopping'].includes(realtime.phase);
 
@@ -38,7 +38,7 @@ export function TranslationExample() {
     setDownloading(true);
     setDownloadMessage(null);
     setDownloadError(null);
-    try { setDownloadMessage(`저장 완료: ${await realtime.downloadAudio()}`); }
+    try { setDownloadMessage(`Saved: ${await realtime.downloadAudio()}`); }
     catch (error) { setDownloadError(error instanceof Error ? error.message : String(error)); }
     finally { setDownloading(false); }
   }
@@ -52,14 +52,14 @@ export function TranslationExample() {
       </header>
 
       <section className="setup-panel">
-        {!tokenConfigured && <p className="error" role="alert">Set API_KEY in web/.env.</p>}
+        {!tokenConfigured && <p className="error" role="alert">Set API_KEY in web/.env and restart the development server.</p>}
         <label>
           Source Language
           <select value={sourceLanguage} disabled={active} onChange={(event) => setSourceLanguage(event.target.value)}>
             {LANGUAGES.map(([code, label]) => <option value={code} key={code}>{label}</option>)}
           </select>
         </label>
-        <VADToggle enabled={clientVad} disabled={active} audioSdkEnabled={audioSdkEnabled} onChange={setVadSelected} />
+        <VADToggle enabled={clientVad} disabled={active} onChange={setVadSelected} />
         <DenoiseToggle snapshot={realtime.denoise} disabled={busy || realtime.phase === 'reconnecting'} audioSdkEnabled={audioSdkEnabled}
           onChange={(enabled) => void realtime.setDenoiseEnabled(enabled)} />
         <label>
@@ -88,15 +88,15 @@ export function TranslationExample() {
         </button>
       </section>
 
-      <p className="phase">Stop 후 SDK 캡처 음성을 Mac의 ~/download 폴더에 Ogg(Opus) 파일로 저장합니다.</p>
+      <p className="phase">After Stop, Download Audio saves the audio that the SDK captured to ~/download on the Mac as an Ogg (Opus) file.</p>
       {downloadMessage && <p className="phase" role="status">{downloadMessage}</p>}
       {downloadError && <p className="error" role="alert">{downloadError}</p>}
 
       <ConnectionStatus result={realtime.resultConnection} audio={realtime.audioConnection} />
       <p className="phase">Status: {realtime.phase}</p>
-      <p className="phase">Audio SDK: {audioSdkEnabled ? '사용 중' : '사용하지 않음'}</p>
+      <p className="phase">Audio SDK: {audioSdkEnabled ? 'in use' : 'not in use'}</p>
       <DenoiseStatus snapshot={realtime.denoise} audioSdkEnabled={audioSdkEnabled} />
-      <VADStatus snapshot={realtime.vad} audioSdkEnabled={audioSdkEnabled} />
+      <VADStatus snapshot={realtime.vad} />
       {realtime.error && <p className="error" role="alert">{realtime.error}</p>}
       <TranslationPanels rows={realtime.rows} targetLanguage={targetLanguage} />
     </main>

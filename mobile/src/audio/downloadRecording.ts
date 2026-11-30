@@ -1,12 +1,9 @@
-import Constants from 'expo-constants';
-import { TurboModuleRegistry } from 'react-native';
+import { devServerOrigin } from '../config/exampleServer';
 import type { AudioRecordingFile } from './OggOpusRecording';
 
 export async function downloadRecording(recording: AudioRecordingFile): Promise<string> {
-  const host = Constants.expoConfig?.hostUri;
-  const scriptUrl = TurboModuleRegistry.get<{ getConstants(): { scriptURL: string } }>('SourceCode')?.getConstants().scriptURL;
-  const serverUrl = scriptUrl?.match(/^https?:\/\/[^/]+/)?.[0] || (host ? `http://${host}` : undefined);
-  if (!serverUrl) throw new Error('Mac의 ~/download에 저장하려면 로컬 Expo 개발 서버에 연결해 주세요.');
+  const serverUrl = devServerOrigin();
+  if (!serverUrl) throw new Error('Connect to the local Expo development server to save to ~/download on the Mac.');
   const response = await fetch(`${serverUrl}/__tellus/recordings/${encodeURIComponent(recording.fileName)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'audio/ogg', 'X-Tellus-Recording-Download': '1' },
@@ -14,7 +11,7 @@ export async function downloadRecording(recording: AudioRecordingFile): Promise<
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    throw new Error(error?.message || '~/download에 저장하지 못했습니다. Mac의 Expo 개발 서버를 확인해 주세요.');
+    throw new Error(error?.message || 'Could not save to ~/download. Check the Expo development server on the Mac.');
   }
   const result = await response.json();
   return result.path;
