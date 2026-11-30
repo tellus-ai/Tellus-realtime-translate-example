@@ -6,6 +6,7 @@ Standalone realtime translation examples that can be copied and used independent
 - [`mobile/`](./mobile/README.md): Expo + React Native mobile example using the Tellus audio SDK and engine
 - [`flutter/`](./flutter/README.md): Flutter mobile example (iOS and Android) using the Tellus audio SDK and engine
 - [`desktop/`](./desktop/README.md): Electron desktop example using the Tellus audio SDK and engine
+- [`pcm16/`](./pcm16/README.md): Node.js command-line example that streams 16 kHz PCM without the audio SDK or engine; see [Using the examples without the audio engine](#using-the-examples-without-the-audio-engine)
 
 None of the apps depend on local Realtime Speech server code. All of them connect directly to the Tellus public speech server below. Issue `API_KEY` and `TELLUS_AUDIO_ENGINE_TOKEN` in the Tellus API Console (https://public.api.tellus.ai.kr/console/company/login); see [Get `API_KEY` and `TELLUS_AUDIO_ENGINE_TOKEN`](#get-api_key-and-tellus_audio_engine_token).
 
@@ -153,6 +154,77 @@ A key or token from one console is refused with `401` by the servers of the othe
 | A REST call returns `401`. | `API_KEY` is empty, holds the engine token, was revoked or has expired, or comes from the other console. |
 | `/v1/audio` closes with `1008` `engine_authentication_failed`. | The engine approval got something that is neither an API key nor an access token, such as the engine token. |
 | A WebSocket closes with `1008` `origin_not_allowed`. | Ask Tellus to register the Origin you deploy. `localhost` is always allowed. |
+
+## Using the examples without the audio engine
+
+The web, mobile, Flutter and desktop examples capture audio with the Tellus audio SDK, whose engine
+needs an install token (`TELLUS_AUDIO_ENGINE_TOKEN`) and an engine approval on `/v1/audio`.
+The `/v1` API itself does not: any client can send its own audio. The
+[`pcm16/`](./pcm16/README.md) example does exactly that, with Node.js and ffmpeg, and needs neither
+the SDK, nor the engine, nor an install token.
+
+**Engine approval is only for the engine.** `audio.authenticate` and `engine.renew` exist to obtain
+and renew the permit of the Tellus audio engine binary, and only the SDK sends them (see
+**Engine approval** under [Audio WebSocket](#audio-websocket)). `/v1/audio` accepts
+`audio_format=opus` and `audio_format=pcm16` (alias `pcm_s16le`) without them, so a client without
+the engine never sends these messages and never receives `engine.authorized`.
+
+**What a client without the engine sends.** Everything else in the [API contract](#api-contract)
+applies unchanged:
+
+1. On your backend, with the API key: `POST /v1/conversations`, then
+   `POST /v1/conversations/{id}/settings` before any socket opens, then `POST /v1/access-tokens`.
+   Give the client only the access token.
+2. The Result WebSocket and `/v1/audio?conversation_id={id}&audio_format=pcm16`, with the access
+   token in `Authorization: Bearer`, or in `token=` from a browser.
+3. One binary message per 20 ms. With `pcm16` that is exactly 640 bytes: 320 samples of 16 kHz mono
+   signed 16-bit little-endian PCM. With `opus` it is one raw Opus packet with no container. Only
+   the `audio_format` query selects the decoding; `transcription.audio_format` in the settings is
+   stored and not used.
+4. Audio first, then `audio.status`. A status that arrives before the server processes the socket's
+   first audio is held for about 5 seconds and then dropped. Every status carries `type`,
+   `version` (`1`), `boundary_sample` (16 kHz samples sent on this socket, from 0 on every new
+   socket), `mic.state` and `vad.enabled`; `vad.event` only on a speech gate transition. Do not send
+   the deprecated `status_seq`. See [`audio.status`](#audiostatus).
+5. To finish: `speech_gate_closed` if the gate is open, `mic.state` `paused`, a short wait for the
+   last finals, then close `/v1/audio` and call `POST .../end`; see
+   [Ending a Conversation](#ending-a-conversation).
+
+Reconnects follow [Close codes and recommended client behavior](#close-codes-and-recommended-client-behavior)
+as for the other examples. For PCM16, more than 64 KB of unsent audio for more than 5 seconds
+means a broken connection.
+
+**Speech boundaries.** Choose one with `transcription.client_vad` in the settings:
+
+- `false` (default): the speech recognizer finds the end of each utterance, after a pause of about
+  `transcription.speech_end_detection.max_delay_ms` (default 2000). The client sends no gate events.
+- `true`: the client marks speech with `vad.event`. Nothing reaches speech recognition until
+  `speech_gate_opened` (with `mic.state` `capturing`), apart from about 200 ms of lead-in, and
+  `speech_gate_closed` finalizes the utterance. The gate starts closed on every socket, so open it
+  again after a reconnect. Send each event right before the first frame it applies to. A client
+  with `true` that never opens the gate gets no results. `pcm16/` drives the gate with a
+  push-to-talk key; a real integration uses its own speech detector.
+
+**Exact digital silence.** When a stream starts with 1.5 to 4 seconds of exact zeros, the recognizer
+can attach the first word of the next sentence to a final ("... today. Tomorrow."). Replace every
+all-zero frame with random ±1 LSB noise (about -90 dBFS, inaudible), which avoided this in
+measurements, and send other frames unchanged. Pauses close to `max_delay_ms` can cause the same
+effect with `client_vad` false: in a test with three sentences 2 seconds apart, two finals ended
+with the next sentence's first word, with or without the noise, while 3-second pauses or
+`max_delay_ms` 1000 gave clean finals. For speech with short pauses, lower `max_delay_ms` or use
+client VAD.
+
+**In a browser.** Capture with `getUserMedia` and keep the browser's echo cancellation and noise
+suppression on (the default). The `AudioContext` usually runs at 48 kHz: resample to 16 kHz in an
+AudioWorklet with a low-pass filter before dropping samples, or the audio aliases. Convert to
+16-bit little-endian, send 640-byte frames, and put the access token in the `token=` query
+parameter of both WebSocket URLs, because a browser cannot set WebSocket headers. The web origin
+must be registered with Tellus.
+
+**Security.** `pcm16/` holds the API key only because it stands in for your backend. Never ship the
+API key in an app, a web page, or a device: anything a client holds can be read by its user. Keep
+the REST calls on your server and give each client an access token, which opens the WebSockets of
+one Conversation for 15 minutes; see [Base URLs and authentication](#base-urls-and-authentication).
 
 ## API contract
 
