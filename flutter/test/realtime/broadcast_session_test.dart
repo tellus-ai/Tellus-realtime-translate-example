@@ -20,7 +20,6 @@ const endpoints = RealtimeEndpoints(
 );
 const input = StartBroadcastInput(sourceLanguage: 'ko-KR', captionLanguages: ['en-US', 'ja-JP']);
 const createPath = '/v1/broadcasts';
-const settingsPath = '/v1/broadcasts/broadcast-1/settings';
 const endPath = '/v1/broadcasts/broadcast-1/end';
 const tokenPath = '/v1/access-tokens';
 const oneMs = Duration(milliseconds: 1);
@@ -80,7 +79,7 @@ class Harness {
 
   /// What the server does with a new connection. Tests replace it to refuse one.
   late void Function(FakeSocket socket) onConnect = accept;
-  int settingsStatus = 200;
+  int createStatus = 201;
   int tokensIssued = 0;
 
   /// Whether a successful `POST /end` is followed by `broadcast.ended` and 1000 on every socket.
@@ -101,9 +100,10 @@ class Harness {
     final path = request.url.path;
     requests.add(request);
     timeline.add('POST $path');
-    if (path == createPath) return envelope(201, {'broadcast_id': 'broadcast-1', 'settings_revision': 1});
-    if (path == settingsPath) {
-      return settingsStatus == 200 ? envelope(200, {'settings_revision': 2}) : envelope(settingsStatus, null, 'Invalid settings.');
+    if (path == createPath) {
+      return createStatus == 201
+          ? envelope(201, {'broadcast_id': 'broadcast-1', 'settings_revision': 1})
+          : envelope(createStatus, null, 'Invalid languages.');
     }
     if (path == tokenPath) {
       return plainJson(201, {
@@ -171,10 +171,10 @@ void sessionTest(String description, void Function(Harness h) body) {
 
 void main() {
   group('start', () {
-    sessionTest('creates the Broadcast, saves the settings and gets a token, then opens every caption socket before /v1/audio', (h) {
+    sessionTest('creates the Broadcast with its settings and gets a token, then opens every caption socket before /v1/audio', (h) {
       h.start();
 
-      expect(h.paths, [createPath, settingsPath, tokenPath]);
+      expect(h.paths, [createPath, tokenPath]);
       // The app holds no API key: its server adds it.
       for (final request in h.requests) {
         expect(request.headers, {'Content-Type': 'application/json', 'X-Tellus-Example-Api': '1'});
@@ -182,10 +182,6 @@ void main() {
       expect(h.bodyOf(createPath), {
         'source_languages': ['ko-KR'],
         'target_languages': ['en-US', 'ja-JP'],
-      });
-      expect(h.bodyOf(settingsPath), {
-        'target_languages': ['en-US', 'ja-JP'],
-        'settings_revision': 1,
         'transcription': {'client_vad': true},
       });
       expect(h.bodyOf(tokenPath), {'session_kind': 'broadcast', 'session_id': 'broadcast-1'});
@@ -201,7 +197,7 @@ void main() {
       for (final socket in h.sockets) {
         expect(socket.headers, {'Origin': 'https://app.example.test', 'Authorization': 'Bearer token-1'});
       }
-      expect(h.timeline.skip(3), [
+      expect(h.timeline.skip(2), [
         'connect ko-KR', 'connect en-US', 'connect ja-JP',
         'open ko-KR', 'open en-US', 'open ja-JP',
         'connect audio', 'open audio',
@@ -251,13 +247,14 @@ void main() {
       expect(h.paths.last, endPath);
     });
 
-    sessionTest('fails when the settings are refused, and ends the Broadcast it created', (h) {
-      h.settingsStatus = 400;
+    sessionTest('shows the error when the Broadcast cannot be created, and has nothing to end', (h) {
+      h.createStatus = 400;
       h.start();
 
-      expect(h.state, (SessionPhase.error, 'Invalid settings.'));
+      expect(h.state, (SessionPhase.error, 'Invalid languages.'));
       expect(h.sockets, isEmpty);
-      expect(h.paths, [createPath, settingsPath, endPath]);
+      expect(h.paths, [createPath]);
+      expect(h.microphone.started, isFalse);
     });
   });
 

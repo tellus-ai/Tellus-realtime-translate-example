@@ -20,8 +20,8 @@ const ROUTES = [
   /^\/v1\/conversations$/,
   new RegExp(`^/v1/conversations/${ID}/settings$`),
   new RegExp(`^/v1/conversations/${ID}/end$`),
+  // A Broadcast takes its settings when it is created, so it needs no settings route here.
   /^\/v1\/broadcasts$/,
-  new RegExp(`^/v1/broadcasts/${ID}/settings$`),
   new RegExp(`^/v1/broadcasts/${ID}/end$`),
   /^\/v1\/access-tokens$/,
 ];

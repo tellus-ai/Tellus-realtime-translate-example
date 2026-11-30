@@ -79,22 +79,19 @@ test('forwards the four Conversation calls with the API key and returns what Tel
   ]);
 });
 
-test('forwards the three Broadcast calls and a Broadcast access token in the same way', async t => {
+test('forwards the two Broadcast calls and a Broadcast access token in the same way', async t => {
   const { tellus, post } = await start(t);
-  const create = JSON.stringify({ source_languages: ['ko-KR'], target_languages: ['en-US', 'ja-JP'] });
-  const settings = JSON.stringify({ target_languages: ['en-US', 'ja-JP'], settings_revision: 1, transcription: { client_vad: true } });
+  const create = JSON.stringify({ source_languages: ['ko-KR'], target_languages: ['en-US', 'ja-JP'], transcription: { client_vad: true } });
   const token = JSON.stringify({ session_kind: 'broadcast', session_id: 'b-1' });
   const answers = {
     '/v1/broadcasts': { status: 201, body: '{"statusCode":"201","message":["ok"],"data":{"broadcast_id":"b-1","settings_revision":1}}' },
-    '/v1/broadcasts/b-1/settings': { status: 409, body: '{"statusCode":"409","message":["settings_revision does not match."],"data":{}}' },
     '/v1/access-tokens': { status: 201, body: '{"access_token":"tl_at_ticket","expires_at_ms":1800000900000}' },
-    '/v1/broadcasts/b-1/end': { status: 200, body: '{"statusCode":"200","message":["ok"],"data":{"broadcast_id":"b-1"}}' },
+    '/v1/broadcasts/b-1/end': { status: 410, body: '{"statusCode":"410","message":["Broadcast has already ended."],"data":{}}' },
   };
   tellus.answer = request => answers[request.url];
 
   for (const [path, body] of [
     ['/v1/broadcasts', create],
-    ['/v1/broadcasts/b-1/settings', settings],
     ['/v1/access-tokens', token],
     ['/v1/broadcasts/b-1/end', undefined],
   ]) {
@@ -104,7 +101,6 @@ test('forwards the three Broadcast calls and a Broadcast access token in the sam
   }
   assert.deepEqual(tellus.calls, [
     { method: 'POST', path: '/v1/broadcasts', authorization: `Bearer ${API_KEY}`, body: create },
-    { method: 'POST', path: '/v1/broadcasts/b-1/settings', authorization: `Bearer ${API_KEY}`, body: settings },
     { method: 'POST', path: '/v1/access-tokens', authorization: `Bearer ${API_KEY}`, body: token },
     { method: 'POST', path: '/v1/broadcasts/b-1/end', authorization: `Bearer ${API_KEY}`, body: '' },
   ]);
@@ -141,11 +137,12 @@ test('forwards nothing but those calls', async t => {
     '/v1/conversations//settings',
     '/conversations',
     '',
-    // A Broadcast has more routes, such as its captions and recording; the app needs none of them.
+    // A Broadcast has more routes, such as its settings, captions and recording; the app needs none of them.
     '/v1/broadcasts/b-1',
+    '/v1/broadcasts/b-1/settings',
     '/v1/broadcasts/b-1/results/en-US',
     '/v1/broadcasts/b-1/recording',
-    '/v1/broadcasts/b-1/settings/extra',
+    '/v1/broadcasts/b-1/end/extra',
     '/v1/broadcasts/b-1/end?force=1',
     '/v1/broadcasts//end',
     '/broadcasts',
@@ -154,13 +151,13 @@ test('forwards nothing but those calls', async t => {
   }
   // A `..` or `%2e%2e` segment would make the forwarded URL point at another Tellus route.
   for (const id of ['..', '%2e%2e', '.', 'a%2Fb', 'a%20b']) {
-    for (const kind of ['conversations', 'broadcasts']) {
+    for (const path of [`/v1/conversations/${id}/settings`, `/v1/broadcasts/${id}/end`]) {
       const status = await new Promise((resolve, reject) => {
         const { hostname, port } = new URL(app);
-        httpRequest({ hostname, port, method: 'POST', path: `/__tellus/api/v1/${kind}/${id}/settings`, headers: CALLER },
+        httpRequest({ hostname, port, method: 'POST', path: `/__tellus/api${path}`, headers: CALLER },
           response => { response.resume(); resolve(response.statusCode); }).on('error', reject).end();
       });
-      assert.equal(status, 404, `${kind} ${id}`);
+      assert.equal(status, 404, path);
     }
   }
   assert.equal((await fetch(app + '/__tellus/api/v1/conversations', { headers: CALLER })).status, 405);

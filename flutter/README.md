@@ -64,8 +64,7 @@ POST /__tellus/api/v1/conversations/{id}/end ───────────�
 
 ```text
 앱                                     개발 서버 (scripts/dev-server.mjs)    Tellus
-POST /__tellus/api/v1/broadcasts     →  + Authorization: Bearer <API 키>  →  POST /v1/broadcasts  (원문 언어, 자막 언어)
-POST /__tellus/api/v1/broadcasts/{id}/settings ─────────────────────────→  POST /v1/broadcasts/{id}/settings  (client_vad)
+POST /__tellus/api/v1/broadcasts     →  + Authorization: Bearer <API 키>  →  POST /v1/broadcasts  (원문 언어, 자막 언어, client_vad)
 POST /__tellus/api/v1/access-tokens  (session_kind: broadcast) ─────────→  POST /v1/access-tokens
                                      ←  { access_token, expires_at_ms }
 WS /v1/broadcasts/{id}/results/{언어}?include_preview=true&include_tts=false  (원문 언어와 자막 언어마다, 오디오보다 먼저) ─→  Tellus
@@ -73,11 +72,12 @@ WS /v1/audio?broadcast_id={id}&audio_format=opus  (엔진 승인 뒤 캡처 시�
 POST /__tellus/api/v1/broadcasts/{id}/end ──────────────────────────────→  POST /v1/broadcasts/{id}/end
 ```
 
-- 방송은 만들 때 원문 언어와 자막 언어가 필요하고, 원문 언어는 바꿀 수 없다. settings 호출은 `client_vad`를 저장한다. 이 호출은 설정 전체를 바꾸므로 자막 언어와 만들 때 받은 `settings_revision`을 함께 보낸다.
+- 방송은 만들 때 원문 언어, 자막 언어, `transcription.client_vad`를 한 번에 받으므로 대화와 달리 settings 호출이 없다. 원문 언어는 바꿀 수 없다.
 - 다시 연결하는 자막 socket은 그 언어의 마지막 final `order_seq`를 `after_order_seq`로 보낸다. 서버는 그 뒤에 저장된 final을 먼저 보낸다.
+- 한계: 그 언어의 final을 하나도 받기 전에 자막 socket이 끊기면 `after_order_seq` 없이 다시 열므로, 끊긴 동안 나온 final은 다시 오지 않는다. 이 예제는 `GET /v1/broadcasts/{id}/results/{언어}`로 빈 곳을 채우지 않는다.
 - Stop은 `audio.status` `idle`을 보내고 모든 언어의 마지막 final을 최대 2초 기다린 뒤 `/v1/audio`를 닫고 `/end`를 호출한다. 그 뒤 자막 socket마다 `broadcast.ended`를 최대 5초 기다린다.
 
-- `scripts/conversation-api-middleware.cjs`가 서버 쪽이다. `scripts/dev-server.mjs`가 녹음 저장 middleware와 함께 등록한다. 대화의 네 호출과 방송의 세 호출(`POST /v1/broadcasts`, `/v1/broadcasts/{id}/settings`, `/v1/broadcasts/{id}/end`)만 `REALTIME_SPEECH_HTTP_URL`로 전달하며 API 키를 붙인다. 입장권 요청의 본문(`session_kind`가 `conversation` 또는 `broadcast`)은 그대로 전달한다. `/__tellus/api` 아래의 다른 경로는 `404`다. Tellus의 상태 코드와 본문을 그대로 돌려주고, Tellus에 연결하지 못하면 `502`, 15초 안에 응답이 없으면 `504`를 돌려준다. `npm run test:scripts`로 검사한다.
+- `scripts/conversation-api-middleware.cjs`가 서버 쪽이다. `scripts/dev-server.mjs`가 녹음 저장 middleware와 함께 등록한다. 대화의 네 호출과 방송의 두 호출(`POST /v1/broadcasts`, `/v1/broadcasts/{id}/end`)만 `REALTIME_SPEECH_HTTP_URL`로 전달하며 API 키를 붙인다. 입장권 요청의 본문(`session_kind`가 `conversation` 또는 `broadcast`)은 그대로 전달한다. `/__tellus/api` 아래의 다른 경로는 `404`다. Tellus의 상태 코드와 본문을 그대로 돌려주고, Tellus에 연결하지 못하면 `502`, 15초 안에 응답이 없으면 `504`를 돌려준다. `npm run test:scripts`로 검사한다.
 - 앱은 이 호출에 자격 증명을 보내지 않고 `X-Tellus-Example-Api: 1` 헤더만 보낸다. middleware는 이 헤더가 있고 `Origin`이 없거나 자기 주소인 요청만 받는다. 앱의 HTTP client는 `Origin`을 보내지 않으므로 앱은 통과하고, 다른 웹 페이지는 거절된다. 페이지의 `Origin`은 `localhost`나 IP 주소일 때만 자기 주소로 본다. 다른 도메인의 이름을 이 Mac으로 돌리는 DNS rebinding을 막기 위해서다.
 - 앱은 `TELLUS_EXAMPLE_SERVER_URL`(기본값 `http://localhost:8787`)로 개발 서버를 찾는다. 개발 서버 없이 실행하는 빌드에서는 `.env`의 `TELLUS_EXAMPLE_API_URL`에 같은 경로를 제공하는 서버 주소를 지정한다(예: `https://your-backend.example/tellus`).
 - 입장권은 그 Conversation이나 Broadcast만 연다. 결과·자막 socket과 `/v1/audio` socket은 Tellus에 직접 열며, 입장권은 URL이 아니라 handshake의 `Authorization` 헤더로 보낸다. 앱은 남은 시간이 1분 이하인 입장권을 새로 발급받아 재연결과 엔진 승인에 사용한다. 열린 socket은 입장권이 만료되어도 닫히지 않는다.

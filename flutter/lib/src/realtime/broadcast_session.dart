@@ -197,23 +197,12 @@ class BroadcastSession {
           error: denoise.error,
         ),
       );
-      final created = await createBroadcast(_endpoints, input.sourceLanguage, input.captionLanguages, client: _httpClient);
-      final broadcastId = created.broadcastId;
+      final broadcastId = await createBroadcast(_endpoints, input, client: _httpClient);
       if (generation != _generation) {
         await _ignoreFailure(endBroadcast(_endpoints, broadcastId, client: _httpClient));
         return;
       }
-      _update(phase: SessionPhase.configuring, broadcastId: broadcastId);
-      await saveBroadcastSettings(
-        _endpoints,
-        broadcastId,
-        input.captionLanguages,
-        created.settingsRevision,
-        clientVad: input.clientVad,
-        client: _httpClient,
-      );
-      if (generation != _generation) return;
-      _update(phase: SessionPhase.connecting);
+      _update(phase: SessionPhase.connecting, broadcastId: broadcastId);
       _accessTokens = SessionAccessTokens(
         _endpoints,
         broadcastId,

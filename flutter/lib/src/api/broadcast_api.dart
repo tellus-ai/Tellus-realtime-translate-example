@@ -31,50 +31,21 @@ String? broadcastInputProblem(StartBroadcastInput input) {
   return null;
 }
 
-/// Creates a Broadcast with its languages, which it needs from the start. The answer carries the
-/// `settings_revision` that the next settings call has to send.
-Future<({String broadcastId, int settingsRevision})> createBroadcast(
-  RealtimeEndpoints endpoints,
-  String sourceLanguage,
-  List<String> captionLanguages, {
-  http.Client? client,
-}) async {
+/// Creates a Broadcast with all it needs: its languages, and whether the app's VAD marks the end of
+/// each utterance. Unlike a Conversation, no settings call follows.
+Future<String> createBroadcast(RealtimeEndpoints endpoints, StartBroadcastInput input, {http.Client? client}) async {
   final response = await postJson(
     '${endpoints.apiBaseUrl}/v1/broadcasts',
     body: {
-      'source_languages': [sourceLanguage],
-      'target_languages': captionLanguages,
+      'source_languages': [input.sourceLanguage],
+      'target_languages': input.captionLanguages,
+      'transcription': {'client_vad': input.clientVad},
     },
     client: client,
   );
   final broadcastId = response is Map ? response['broadcast_id'] : null;
-  final revision = response is Map ? response['settings_revision'] : null;
-  if (broadcastId is! String || broadcastId.isEmpty || revision is! int) {
-    throw StateError('Broadcast response is missing broadcast_id or settings_revision.');
-  }
-  return (broadcastId: broadcastId, settingsRevision: revision);
-}
-
-/// Saves whether the app's VAD marks the end of each utterance, before the first audio. The call
-/// replaces every setting, so it repeats the caption languages; with other languages it changes
-/// them during a Broadcast.
-Future<void> saveBroadcastSettings(
-  RealtimeEndpoints endpoints,
-  String broadcastId,
-  List<String> captionLanguages,
-  int settingsRevision, {
-  required bool clientVad,
-  http.Client? client,
-}) async {
-  await postJson(
-    '${endpoints.apiBaseUrl}/v1/broadcasts/${Uri.encodeComponent(broadcastId)}/settings',
-    body: {
-      'target_languages': captionLanguages,
-      'settings_revision': settingsRevision,
-      'transcription': {'client_vad': clientVad},
-    },
-    client: client,
-  );
+  if (broadcastId is! String || broadcastId.isEmpty) throw StateError('Broadcast response is missing broadcast_id.');
+  return broadcastId;
 }
 
 /// Completes once the Broadcast is over, whether or not this call was the one that ended it.
