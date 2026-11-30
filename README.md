@@ -2,10 +2,10 @@
 
 Standalone realtime translation examples that can be copied and used independently.
 
-- [`web/`](./web/README.md): Vite + React web example
-- [`mobile/`](./mobile/README.md): Expo + React Native mobile example
-- [`flutter/`](./flutter/README.md): Flutter mobile example (iOS and Android)
-- [`desktop/`](./desktop/README.md): Electron desktop example using the Tellus native audio engine
+- [`web/`](./web/README.md): Vite + React web example using the Tellus audio SDK and engine
+- [`mobile/`](./mobile/README.md): Expo + React Native mobile example using the Tellus audio SDK and engine
+- [`flutter/`](./flutter/README.md): Flutter mobile example (iOS and Android) using the Tellus audio SDK and engine
+- [`desktop/`](./desktop/README.md): Electron desktop example using the Tellus audio SDK and engine
 
 None of the apps depend on local Realtime Speech server code. All of them connect directly to the Tellus public speech server below. Issue `API_KEY` and `TELLUS_AUDIO_ENGINE_TOKEN` in the Tellus API Console (https://public.api.tellus.ai.kr/console/company/login); see [Get `API_KEY` and `TELLUS_AUDIO_ENGINE_TOKEN`](#get-api_key-and-tellus_audio_engine_token).
 
@@ -947,12 +947,14 @@ open but no results arrive. The result watchdog in
 [Network loss and server failures](#network-loss-and-server-failures) covers
 this case.
 
-The three examples apply these rules. Each README describes what its example
-does, and where the platform makes it differ, under
+The four examples apply these rules. The web and desktop READMEs describe what
+their example does, and where the platform makes it differ, under
 **Error Handling and Reconnects**:
 [web](./web/README.md#error-handling-and-reconnects),
-[mobile](./mobile/README.md#error-handling-and-reconnects),
 [desktop](./desktop/README.md#error-handling-and-reconnects).
+The [mobile](./mobile/README.md) and [Flutter](./flutter/README.md) READMEs have
+no such section; their close rules are in `mobile/src/realtime/closePolicy.ts`
+and `flutter/lib/src/realtime/close_policy.dart`.
 
 ### Reconnecting after a disconnect
 
