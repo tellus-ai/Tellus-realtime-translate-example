@@ -5,6 +5,7 @@ load(__dirname);
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   const settings = {
+    // Test-only, not in .env.example: `false` makes Start fail, since all capture uses the SDK.
     audioSdkEnabled: (process.env.TELLUS_AUDIO_SDK_ENABLED ?? process.env.EXPO_PUBLIC_TELLUS_AUDIO_SDK_ENABLED)?.trim() !== 'false',
     // `extra` ships in the app, so the API key is not here. The Expo development server reads it
     // (metro.config.js) and gives the app an access token for each Conversation.

@@ -31,6 +31,7 @@ export function resolveRealtimeSpeechConfig(
 ): RealtimeSpeechConfig {
   const exampleApiUrl = env.TELLUS_EXAMPLE_API_URL?.trim();
   return {
+    // Test-only, not in .env.example: `false` makes Start fail, since all capture uses the SDK.
     audioSdkEnabled: env.TELLUS_AUDIO_SDK_ENABLED?.trim() !== 'false',
     websocketBaseUrl: readBaseUrl('REALTIME_SPEECH_WS_URL', env.REALTIME_SPEECH_WS_URL, DEFAULT_WS_URL, 'wss:', 'ws:'),
     exampleApiUrl: exampleApiUrl
