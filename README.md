@@ -353,7 +353,7 @@ Request:
 
 ```json
 {
-  "languages": ["ko-KR", "en-US"],
+  "languages": ["es-ES", "en-US"],
   "transcription": {
     "client_vad": true
   }
@@ -386,7 +386,7 @@ Shape of `data` in a successful response:
 ```json
 {
   "conversation_id": "conversation-1",
-  "languages": ["ko-KR", "en-US"],
+  "languages": ["es-ES", "en-US"],
   "text_to_speech_enabled": false,
   "revision": 1,
   "terminology": [],
