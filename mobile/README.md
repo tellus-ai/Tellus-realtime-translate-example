@@ -1,85 +1,85 @@
-# 모바일 실시간 번역 예제
+# Mobile Realtime Translation Example
 
-Expo 55 / React Native 0.83.9 개발 앱이다. `@tellus-ai/audio-sdk-mobile` 0.3.15이 OS 캡처, Rust DSP·DeepFilterNet3 denoise·Silero VAD·Opus 인코딩을 처리한다. 앱은 인코딩된 payload와 gate 이벤트만 `/v1/audio`로 전달한다. 서버 호출은 모두 `/v1` 경로를 사용한다.
+An Expo 55 / React Native 0.83.9 development app. `@tellus-ai/audio-sdk-mobile` 0.3.15 handles OS capture, Rust DSP, DeepFilterNet3 denoise, Silero VAD, and Opus encoding. The app only forwards the encoded payloads and gate events to `/v1/audio`. Every server call uses the `/v1` routes.
 
 ```sh
 cp .env.example .env
-# .env의 TELLUS_AUDIO_ENGINE_TOKEN과 API_KEY를 각각 설정한다.
+# Set both TELLUS_AUDIO_ENGINE_TOKEN and API_KEY in .env.
 npm run setup
 npm run ios
-# 또는 npm run android
+# or npm run android
 ```
 
-`npm run setup`은 `TELLUS_AUDIO_ENGINE_TOKEN`을 먼저 확인하고 공개 SDK 0.3.15의 고정 커밋을 `.sdk/`에 준비·빌드한 뒤 `.env` 설정을 전달해 `npm ci --legacy-peer-deps`, SDK 설치기, 바이너리 검사를 순서대로 실행한다. 의존성 설치는 기존 lockfile과 CI의 peer dependency 설정을 따른다. 기본 설치 대상은 iOS와 Android이며 엔진·ONNX Runtime·암호화 모델 파일이 준비되었는지 확인한다. 설치 토큰이 없으면 의존성 설치 전에 종료한다. `API_KEY`는 Expo 개발 서버가 런타임에 쓰는 키이므로 설치 토큰을 대신하지 않는다. 설치 서버는 `TELLUS_AUDIO_DOWNLOAD_BASE_URL`로 지정하며, 없으면 `REALTIME_SPEECH_HTTP_URL`, `EXPO_PUBLIC_REALTIME_SPEECH_HTTP_URL`, staging 기본 주소 순서로 선택한다.
+`npm run setup` checks `TELLUS_AUDIO_ENGINE_TOKEN` first, prepares and builds the pinned commit of the public SDK 0.3.15 in `.sdk/`, and then runs `npm ci --legacy-peer-deps`, the SDK installer, and the binary check in that order, passing them the `.env` settings. Dependency installation follows the existing lockfile and the peer dependency setting of CI. By default it installs for iOS and Android, and checks that the engine, ONNX Runtime, and encrypted model files are in place. Without an install token it stops before installing dependencies. `API_KEY` is the key that the Expo development server uses at runtime, so it does not replace the install token. Set the install server with `TELLUS_AUDIO_DOWNLOAD_BASE_URL`; without it, setup uses `REALTIME_SPEECH_HTTP_URL`, then `EXPO_PUBLIC_REALTIME_SPEECH_HTTP_URL`, then the staging default address.
 
-`./dev.sh [start|ios|android]`도 SDK 또는 엔진 파일이 없으면 같은 setup을 실행한다. setup 이후 `npm run ios` 또는 `npm run android`로 SDK가 포함된 개발 앱을 빌드한다.
+`./dev.sh [start|ios|android]` also runs the same setup when the SDK or engine files are missing. After setup, `npm run ios` or `npm run android` builds the development app with the SDK in it.
 
-Node.js 24와 Git이 필요하며 별도 SDK 폴더를 준비할 필요가 없다. `.sdk/platforms/mobile`의 SDK 0.3.15과 엔진 0.4.15을 사용한다. `.npmrc`의 `install-links=true`로 앱의 `node_modules`에 복사 설치한다. SDK installer가 플랫폼 binary와 `denoise.temc`, `vad.temc` 암호화 모델, 엔진 archive에 함께 들어 있는 ONNX Runtime(iOS `onnxruntime.xcframework`, Android `libonnxruntime.so`)을 준비해야 한다. ONNX Runtime을 CocoaPods나 Maven에서 따로 받지 않는다. iOS는 SDK resource bundle, Android는 SDK assets를 native reader가 사용한다. SDK Expo plugin이 마이크 권한과 Android 지원 ABI를 자동 생성하고 autolinking으로 SDK를 연결한다. 오디오 캡처 구현은 SDK에 위임하며 고객 앱에서는 React Native TypeScript API를 사용한다. Expo Go에는 SDK module이 없으므로 SDK가 포함된 개발 앱을 사용한다.
+You need Node.js 24 and Git; you do not have to prepare a separate SDK folder. The example uses SDK 0.3.15 and engine 0.4.15 from `.sdk/platforms/mobile`, installed as a copy in the app's `node_modules` with `install-links=true` in `.npmrc`. The SDK installer must prepare the platform binary, the encrypted models `denoise.temc` and `vad.temc`, and the ONNX Runtime that ships in the engine archive (iOS `onnxruntime.xcframework`, Android `libonnxruntime.so`). ONNX Runtime is not downloaded separately from CocoaPods or Maven. The native reader uses the SDK resource bundle on iOS and the SDK assets on Android. The SDK Expo plugin generates the microphone permissions and the supported Android ABIs, and autolinking links the SDK. Audio capture is left to the SDK; a customer app uses the React Native TypeScript API. Expo Go does not contain the SDK module, so use a development app that includes the SDK.
 
-`.sdk/`는 setup이 관리하는 로컬 빌드 캐시다. 다른 SDK 버전이 들어 있으면 삭제 후 `npm run setup`을 다시 실행한다. SDK를 갱신한 뒤 기존 iOS host를 사용하는 경우 Pods를 갱신하고 앱을 다시 빌드한다.
+`.sdk/` is a local build cache that setup manages. If it holds another SDK version, delete it and run `npm run setup` again. If you keep using the existing iOS host after updating the SDK, update the Pods and rebuild the app.
 
 ```sh
 (cd ios && pod install --no-repo-update)
 npm run ios
-# 또는 npm run android
+# or npm run android
 ```
 
-`.env`의 `API_KEY`에 Tellus API 콘솔에서 발급한 API 키를 설정하고 서로 다른 두 언어를 선택한다. 키는 앱에 들어가지 않는다. 아래 «API 키와 연결 입장권»처럼 Mac의 Expo 개발 서버가 키를 갖고, 앱은 그 서버를 거쳐 `POST /v1/conversations`로 Conversation을 만들고 `POST /v1/conversations/{id}/settings`로 두 언어를 저장한 뒤 연결 입장권을 받는다. 결과 socket(`/v1/conversations/{id}/results`)과 `/v1/audio` socket은 Tellus에 직접 열며, handshake의 `Authorization: Bearer <입장권>` 헤더와 `Origin` 헤더로 인증한다. React Native는 WebSocket 헤더를 설정할 수 있으므로 입장권을 URL에 넣지 않는다. 결과 socket은 ready 메시지 없이 열리는 즉시 사용하고, 재연결할 때는 `after_order_seq`로 마지막으로 완료한 발화 번호를 전달해 끊긴 동안의 확정 결과를 다시 받는다. `/v1/audio` socket의 `attachEngineAuthorization.ready`가 permit과 모델 키를 적용한 뒤 마이크 권한을 요청하고 캡처를 시작한다. 엔진 승인과 갱신에도 그때의 입장권을 전달한다. 새 socket마다 같은 capture를 재승인하며, 승인 폐기 시 OS 캡처와 대기 출력도 중단한다.
+Set `API_KEY` in `.env` to the API key issued in the Tellus API Console, and select two different languages. The key does not go into the app. As described in [API key and access tokens](#api-key-and-access-tokens) below, the Expo development server on the Mac holds the key. Through that server, the app creates a Conversation with `POST /v1/conversations`, saves the two languages with `POST /v1/conversations/{id}/settings`, and then gets an access token. The app opens the Result socket (`/v1/conversations/{id}/results`) and the `/v1/audio` socket directly to Tellus, and authenticates with the `Authorization: Bearer <access token>` header and the `Origin` header of the handshake. React Native can set WebSocket headers, so the access token does not go into the URL. The Result socket is used as soon as it opens, without a ready message. On a reconnect it passes the number of the last completed utterance in `after_order_seq`, and receives again the finals produced while it was disconnected. On the `/v1/audio` socket, `attachEngineAuthorization.ready` applies the permit and the model key; then the app asks for microphone permission and starts capture. Engine approvals and renewals also get the current access token. Each new socket approves the same capture again, and a revoked approval also stops OS capture and pending output.
 
-- 처리·전송: Opus, 16kHz mono, 20ms
-- denoise: DeepFilterNet3 기본 비활성화; `EXPO_PUBLIC_TELLUS_DENOISE=true`로 초기 활성화 가능. 켜면 `denoiseMode: 'close_talk'`로 동작한다. 마이크 가까이에서 말한 소리만 통과시키고 먼 소리는 무음으로 만들며, 지연이 약 330 ms 늘어난다. 세부 값은 엔진 기본값을 `src/audio/NativeMicrophone.ts`의 `DENOISE_SETTINGS`에 그대로 적어 두었다(`closeTalkThresholdDb` 30, `denoiseAttenuationLimitDb` 12, `closeTalkHoldMs` 250, `closeTalkKeepGapDb` 4, `closeTalkLevelMarginDb` 2, `closeTalkLevelMinDbfs` -20). 떨어져 있는 상대 화자의 말이 빠지면 임계값을 낮추거나 `'general'`로 바꾼다. **Noise Reduction (Denoise)** 스위치로 Start 전과 녹음·일시정지 중에 변경할 수 있다. SDK의 `setDenoiseEnabled()`로 적용한 뒤 `getStatus()`로 확인하며, **Audio SDK denoise**에 적용 상태를 표시한다. 선택값은 Stop 후 다음 세션에도 유지하고, 적용 실패는 번역을 종료하지 않고 표시한다.
-- Audio SDK: SDK 활성화 설정에 따라 UI에 `사용 중 / 사용하지 않음` 표시; SDK 초기화 실패·미사용 시 Conversation 생성 전에 오류 표시
-- VAD: 기본으로 SDK의 Silero VAD를 켜고(`vadEnabled: true`) settings에 `client_vad: true`를 저장한다. SDK 청크의 `speech_gate_opened`·`speech_gate_closed`를 그 청크 오디오보다 먼저 `audio.status`의 `vad.event`로 보내고, 서버는 `speech_gate_closed`에서 발화를 끝낸다. Pause·Stop 때 열린 gate는 닫고 보내며, `/v1/audio` 재연결 시 gate는 닫힌 상태로 다시 시작한다. 음성 인식 업체의 끝 감지는 스트림이 정확히 0인 무음으로 시작하면 문장 경계를 놓쳐 다음 문장 첫 단어를 앞 final에 붙이는 경우가 있어(denoise `close_talk`가 먼 소리를 0으로 만든다) client VAD를 기본으로 쓴다. Start 전에 **Voice Activity Detection** 스위치를 끄면 `vadEnabled: false`, `client_vad: false`로 시작하고 gate 이벤트를 보내지 않는다. 세션 중에는 스위치를 바꿀 수 없다.
-- background·interruption·route 변경: 자동 캡처 재개 없이 중단하며 새 승인이 필요한 연결은 재승인 후 재개
-- TTS: SDK `playback` 또는 `playbackEncoded`를 사용하면 OS 재생과 같은 PCM이 Rust AEC reference에 들어간다
+- Processing and transport: Opus, 16kHz mono, 20ms
+- Denoise: DeepFilterNet3, off by default; `EXPO_PUBLIC_TELLUS_DENOISE=true` turns it on at start. When it is on, it runs in `denoiseMode: 'close_talk'`: only sound close to the microphone passes, far sound becomes silence, and the delay grows by about 330 ms. The values are the engine defaults, written out in `DENOISE_SETTINGS` in `src/audio/NativeMicrophone.ts` (`closeTalkThresholdDb` 30, `denoiseAttenuationLimitDb` 12, `closeTalkHoldMs` 250, `closeTalkKeepGapDb` 4, `closeTalkLevelMarginDb` 2, `closeTalkLevelMinDbfs` -20). Lower the threshold or switch to `'general'` if a speaker farther away is cut. The **Noise Reduction (Denoise)** switch changes it before Start and while recording or paused. The change is applied with `setDenoiseEnabled()` of the SDK and read back with `getStatus()`, and **Audio SDK denoise** shows the applied state. The selection is kept for the next session after Stop, and a failure to apply is shown without ending the translation.
+- Audio SDK: the UI shows the **Audio SDK** status line (in use / not in use) from the SDK enable setting. When SDK initialization fails or the SDK is not used, an error is shown before the Conversation is created.
+- VAD: by default the Silero VAD of the SDK is on (`vadEnabled: true`) and the settings save `client_vad: true`. The `speech_gate_opened` and `speech_gate_closed` of an SDK chunk are sent as `vad.event` in an `audio.status` before that chunk's audio, and the server ends the utterance at `speech_gate_closed`. At Pause and Stop, an open gate is closed first and the close is sent; on a `/v1/audio` reconnect the gate starts closed again. Client VAD is the default because the end detection of the speech recognition vendor can miss a sentence boundary when the stream starts with exact-zero silence, and then attaches the first word of the next sentence to the previous final (denoise `close_talk` turns far sound into zeros). Turn the **Voice Activity Detection** switch off before Start to start with `vadEnabled: false` and `client_vad: false` and send no gate events. The switch cannot be changed during a session.
+- Background, interruption, and route changes: capture stops and does not resume on its own; a connection that needs a new approval resumes after it is approved again
+- TTS: with SDK `playback` or `playbackEncoded`, the same PCM that the OS plays goes into the Rust AEC reference
 
-`npm start`, `npm run ios`, `npm run android`와 이를 실행하는 `./dev.sh start`, `./dev.sh ios`, `./dev.sh android`는 모두 `mobile/.env`를 읽는다. `API_KEY`와 `REALTIME_SPEECH_HTTP_URL`은 Metro(`metro.config.js`)만 읽는다. WebSocket URL과 Origin은 `REALTIME_SPEECH_WS_URL`, `APP_ORIGIN`으로 설정하며, 공통 `app.config.ts`가 Expo `extra`를 통해 앱에 전달한다. 기존 `EXPO_PUBLIC_REALTIME_SPEECH_HTTP_URL`, `EXPO_PUBLIC_REALTIME_SPEECH_WS_URL`, `EXPO_PUBLIC_APP_ORIGIN`도 지원하고, 두 형식이 함께 있으면 접두사가 없는 변수를 우선한다. `APP_ORIGIN`에는 서버에서 허용한 값을 지정해야 한다. 설정 변경 후 실행 중인 Metro를 종료하고 사용할 실행 명령을 다시 실행한다. `extra`에는 키가 설정되었는지 여부(`apiKeyConfigured`)만 들어간다. partner secret이나 모델 content key도 앱에 넣지 않는다.
+`npm start`, `npm run ios`, `npm run android`, and the `./dev.sh start`, `./dev.sh ios`, and `./dev.sh android` commands that run them all read `mobile/.env`. Only Metro (`metro.config.js`) reads `API_KEY` and `REALTIME_SPEECH_HTTP_URL`. Set the WebSocket URL and the Origin with `REALTIME_SPEECH_WS_URL` and `APP_ORIGIN`; the shared `app.config.ts` passes them to the app through Expo `extra`. The older `EXPO_PUBLIC_REALTIME_SPEECH_HTTP_URL`, `EXPO_PUBLIC_REALTIME_SPEECH_WS_URL`, and `EXPO_PUBLIC_APP_ORIGIN` are also supported; when both forms are set, the variable without the prefix wins. `APP_ORIGIN` must be a value that the server allows. After changing a setting, stop the running Metro and run your start command again. `extra` holds only whether a key is set (`apiKeyConfigured`). Neither a partner secret nor the model content key goes into the app.
 
-## API 키와 연결 입장권
+## API key and access tokens
 
-앱이 가진 값은 앱을 가진 사람이 꺼낼 수 있으므로 앱에는 API 키를 넣지 않는다. 키는 Mac에서 실행하는 Expo(Metro) 개발 서버 프로세스에만 있고, 앱은 Conversation 하나를 15분 동안 여는 연결 입장권만 받는다.
+Whatever an app holds can be read by whoever has the app, so this app does not hold the API key. The key stays only in the Expo (Metro) development server process that runs on the Mac, and the app gets only an access token that opens one Conversation for 15 minutes:
 
 ```text
-앱                                     Expo 개발 서버 (Metro)                Tellus
-POST /__tellus/api/v1/conversations  →  + Authorization: Bearer <API 키>  →  POST /v1/conversations
-POST /__tellus/api/v1/conversations/{id}/settings ──────────────────────→  POST /v1/conversations/{id}/settings
-POST /__tellus/api/v1/access-tokens  ───────────────────────────────────→  POST /v1/access-tokens
+App                                    Expo development server (Metro)        Tellus
+POST /__tellus/api/v1/conversations  →  + Authorization: Bearer <API key>  →  POST /v1/conversations
+POST /__tellus/api/v1/conversations/{id}/settings ─────────────────────────→  POST /v1/conversations/{id}/settings
+POST /__tellus/api/v1/access-tokens  ──────────────────────────────────────→  POST /v1/access-tokens
                                      ←  { access_token, expires_at_ms }
-WS /v1/conversations/{id}/results  (Authorization: Bearer <입장권>) ──────────────────────────────→  Tellus
-WS /v1/audio?conversation_id={id}&audio_format=opus  (Authorization: Bearer <입장권>) ───────────→  Tellus
-POST /__tellus/api/v1/conversations/{id}/end ───────────────────────────→  POST /v1/conversations/{id}/end
+WS /v1/conversations/{id}/results  (Authorization: Bearer <access token>) ──────────────────────────→  Tellus
+WS /v1/audio?conversation_id={id}&audio_format=opus  (Authorization: Bearer <access token>) ────────→  Tellus
+POST /__tellus/api/v1/conversations/{id}/end ──────────────────────────────→  POST /v1/conversations/{id}/end
 ```
 
-- `scripts/conversation-api-middleware.cjs`가 서버 쪽이다. `metro.config.js`가 녹음 저장 middleware와 함께 Metro에 등록한다. 이 네 호출만 `REALTIME_SPEECH_HTTP_URL`로 전달하며 API 키를 붙인다. `/__tellus/api` 아래의 다른 경로는 `404`다. Tellus의 상태 코드와 본문을 그대로 돌려주고, Tellus에 연결하지 못하면 `502`, 15초 안에 응답이 없으면 `504`를 돌려준다. `npm run test:api-server`로 검사한다.
-- 앱은 이 호출에 자격 증명을 보내지 않고 `X-Tellus-Example-Api: 1` 헤더만 보낸다. middleware는 이 헤더가 있고 `Origin`이 없거나 자기 주소인 요청만 받는다. React Native의 fetch는 `Origin`을 보내지 않으므로 앱은 통과하고, 다른 웹 페이지는 거절된다. 페이지의 `Origin`은 `localhost`나 IP 주소일 때만 자기 주소로 본다. 다른 도메인의 이름을 이 Mac으로 돌리는 DNS rebinding을 막기 위해서다.
-- 서버 주소는 녹음 다운로드와 같은 방법(React Native `SourceCode`의 HTTP(S) 번들 URL 또는 Expo `hostUri`)으로 찾는다. Metro 없이 실행하는 빌드에서는 `.env`의 `TELLUS_EXAMPLE_API_URL`에 같은 네 경로를 제공하는 서버 주소를 지정한다(예: `https://your-backend.example/tellus`). 둘 다 없으면 Start가 오류를 표시한다.
-- 입장권은 이 Conversation만 연다. `src/api/accessTokens.ts`가 현재 입장권을 보관하고, 남은 시간이 1분 이하일 때 요청을 받으면 새로 발급받는다. 재연결과, SDK가 `/v1/audio`에서 보내는 엔진 승인(`audio.authenticate`, `engine.renew`)마다 요청한다. 열린 socket은 입장권이 만료되어도 닫히지 않는다.
+- `scripts/conversation-api-middleware.cjs` is the server side. `metro.config.js` registers it in Metro together with the recording save middleware. It forwards exactly these four calls to `REALTIME_SPEECH_HTTP_URL` and adds the API key; any other path under `/__tellus/api` is `404`. It returns the status and the body of Tellus unchanged, and answers `502` when Tellus could not be reached and `504` when it did not answer within 15 seconds. `npm run test:api-server` checks it.
+- The app sends no credential on these calls, only the `X-Tellus-Example-Api: 1` header. The middleware accepts only requests that carry this header and have no `Origin` or its own. The fetch of React Native sends no `Origin`, so the app passes and other web pages are refused. A page `Origin` counts as its own only when it is `localhost` or an IP address. This blocks DNS rebinding, where the name of another domain is pointed at this Mac.
+- The app finds the server address the same way as the recording download (the HTTP(S) bundle URL of React Native `SourceCode`, or Expo `hostUri`). For a build that runs without Metro, set `TELLUS_EXAMPLE_API_URL` in `.env` to a server that provides the same four routes (for example `https://your-backend.example/tellus`). Without either, Start shows an error.
+- A token opens only this Conversation. `src/api/accessTokens.ts` keeps the current one and asks for the next when it is asked for a token that has a minute or less left: for a reconnect, and for each engine approval (`audio.authenticate`, `engine.renew`) that the SDK sends on `/v1/audio`. An open socket is not closed when its token expires.
 
-Metro는 기기가 접속할 수 있도록 로컬 네트워크에서 대기한다. 그래서 middleware는 이 Mac에서 온 호출(loopback)만 받는다. iOS 시뮬레이터, Android 에뮬레이터, `adb reverse tcp:8081 tcp:8081`로 연결한 Android 기기는 loopback으로 들어오므로 설정 없이 동작한다. Wi-Fi로 접속하는 실기기는 그 기기의 IP를 `.env`의 `TELLUS_EXAMPLE_API_CLIENTS`에 쉼표로 구분해 적는다. 다른 주소의 호출은 경로와 관계없이 `403`이고, Metro 터미널에 거절한 주소를 주소마다 한 번 표시하므로 추가할 IP를 거기서 확인할 수 있다. 같은 Wi-Fi의 다른 사람은 이 키를 쓸 수 없다. 단, 허용한 IP를 다른 기기가 쓰면 그 기기도 호출할 수 있다.
+Metro listens on the local network so that devices can connect. That is why the middleware accepts calls only from this Mac (loopback). The iOS simulator, the Android emulator, and an Android device connected with `adb reverse tcp:8081 tcp:8081` come in over loopback, so they work without any setting. For a physical device on Wi-Fi, list its IP address in `TELLUS_EXAMPLE_API_CLIENTS` in `.env`, comma-separated. A call from any other address gets `403` whatever the path, and the Metro terminal shows each refused address once, so you can find the IP to add there. Other people on the same Wi-Fi cannot use your key. However, another device that uses an allowed IP address can make the calls too.
 
-**이 middleware가 실제 백엔드로 바꿀 부분이다.** IP 허용 목록은 개발용 방어일 뿐이고, middleware는 호출한 사람이 누구인지 확인하지 않는다. 실제 서비스의 백엔드는 자체 로그인 세션을 먼저 확인한 뒤 그 사용자를 위해 이 호출을 한다.
+**This middleware is the part to replace with your own backend.** The IP allowlist is only a development safeguard; the middleware does not check who its caller is. A real backend checks its own login session first, and then makes these calls for that user.
 
 ```sh
 npm run verify:pre-commit
 ```
 
-네트워크 종료·재연결 정책은 [공통 API 문서](../README.md#api-contract)를 따른다. 마이크 payload의 `sampleCount`로 전송 cursor를 계산하고, `validSampleCount`는 마지막 padded 청크의 유효 범위를 나타낸다. Stop은 native flush를 승인된 socket에 전달한 뒤 최종 결과를 기다리고 Conversation을 종료한다.
+Network close and reconnect handling follows the [shared API documentation](../README.md#api-contract). The send cursor is computed from the `sampleCount` of the microphone payloads, and `validSampleCount` gives the valid range of the last, padded chunk. Stop sends the native flush on the approved socket, waits for the final results, and then ends the Conversation.
 
-공개 CI 서명 키를 신뢰하는 개발용 engine artifact와 테스트 CEK는 실제 배포에 사용하지 않는다.
+Do not use the development engine artifact that trusts the public CI signing key, or the test CEK, in a real deployment.
 
 
-iOS 27은 iOS 27 SDK로 빌드한 앱이 UIScene 생명주기를 쓰지 않으면 실행 직후 종료한다(`_UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption`). Expo SDK 55 template은 아직 `AppDelegate`에서 React Native를 시작하므로, `plugins/withUIScene.js`가 `expo prebuild` 때마다 `Info.plist`에 scene 설정을 추가하고 `AppDelegate.swift`에 `SceneDelegate`를 넣는다. `SceneDelegate`는 scene의 window에서 React Native를 시작하고, 앱을 연 링크를 `Linking.getInitialURL()`이 읽는 launch options로 옮기며, 실행 중 링크와 앱 생명주기 콜백을 `AppDelegate`로 넘긴다(Expo module이 그곳에서 받는다). git에 있는 iOS host도 같은 상태이며 `tests/withUIScene.test.ts`가 둘이 같은지 검사한다. Expo template이 바뀌어 plugin이 바꿀 위치를 찾지 못하면 prebuild가 오류로 멈춘다.
+On iOS 27, an app built with the iOS 27 SDK exits right after launch if it does not adopt the UIScene lifecycle (`_UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption`). The Expo SDK 55 template still starts React Native in `AppDelegate`, so on every `expo prebuild`, `plugins/withUIScene.js` adds the scene configuration to `Info.plist` and puts a `SceneDelegate` in `AppDelegate.swift`. The `SceneDelegate` starts React Native in the window of the scene, moves the link that opened the app into the launch options that `Linking.getInitialURL()` reads, and forwards links that arrive while the app runs and the app lifecycle callbacks to `AppDelegate` (where the Expo modules receive them). The iOS host in git is in the same state, and `tests/withUIScene.test.ts` checks that the two match. If the Expo template changes and the plugin cannot find the places to change, prebuild stops with an error.
 
-Xcode 27 이상으로 빌드할 때만 Pod 두 개의 빌드 설정을 바꾼다. `plugins/xcode27-pods.rb`가 `pod install` 때 `xcodebuild -version`으로 Xcode 주 버전을 확인하고, 27 미만이면 아무것도 바꾸지 않는다. `plugins/withXcode27Pods.js`가 prebuild 때마다 Podfile의 `post_install`에 이 호출을 넣으며, git에 있는 Podfile도 같은 상태다. 앱과 앱이 가져오는 Pod의 최소 iOS는 15.1 그대로다.
+The build settings of two Pods are changed only when building with Xcode 27 or later. During `pod install`, `plugins/xcode27-pods.rb` checks the major Xcode version with `xcodebuild -version` and changes nothing below 27. `plugins/withXcode27Pods.js` adds this call to the `post_install` of the Podfile on every prebuild, and the Podfile in git is in the same state. The minimum iOS of the app and of the Pods it imports stays 15.1.
 
-- Xcode 27은 iOS 15.0 미만을 빌드하지 않는다. 배포 대상이 그보다 낮은 Pod 타깃(SDWebImage resource bundle의 9.0)을 앱의 최소 iOS로 올린다.
-- expo-router의 링크 미리보기 메뉴(`LinkPreviewNativeActionView.swift`)는 가용성 검사 없이 `UIAction.subtitle`을 쓴다. UIKit은 이 속성을 iOS 15.0부터 제공한다고 선언하지만(`UIMenuElement.h`), Xcode 27의 Swift 컴파일러는 iOS 16.0 이상이라며 빌드를 멈춘다. `ExpoRouter`를 iOS 16.0으로 빌드하면 iOS 15.1로 빌드하는 앱이 이 모듈을 가져올 수 없다(Swift는 최소 버전이 더 높은 모듈의 import를 거절한다). 그래서 `ExpoRouter`는 최소 iOS를 그대로 두고 이 Pod만 Swift 가용성 검사 없이 컴파일한다(`OTHER_SWIFT_FLAGS`에 `-Xfrontend -disable-availability-checking`). 앱의 최소 iOS 15.1에서는 이 속성이 있으므로 실행에는 문제가 없다.
+- Xcode 27 does not build for iOS below 15.0. Pod targets with a lower deployment target (9.0 for the SDWebImage resource bundle) are raised to the minimum iOS of the app.
+- The link preview menu of expo-router (`LinkPreviewNativeActionView.swift`) uses `UIAction.subtitle` without an availability check. UIKit declares this property as available from iOS 15.0 (`UIMenuElement.h`), but the Swift compiler of Xcode 27 says it needs iOS 16.0 and stops the build. If `ExpoRouter` were built for iOS 16.0, an app built for iOS 15.1 could not import the module (Swift refuses to import a module with a higher minimum version). So `ExpoRouter` keeps the minimum iOS, and only this Pod is compiled without Swift availability checks (`-Xfrontend -disable-availability-checking` in `OTHER_SWIFT_FLAGS`). The property exists on iOS 15.1, the minimum iOS of the app, so it runs without problems.
 
-`pod install`이 적용 결과를 `[Xcode 27] Pod settings: ...`로 출력한다. Xcode를 바꾼 뒤에는 `pod install`을 다시 실행한다.
+`pod install` prints what it applied as `[Xcode 27] Pod settings: ...`. Run `pod install` again after you switch Xcode.
 
-Android host는 `app.json`과 SDK plugin으로 생성하는 로컬 산출물이므로 git에 저장하지 않는다. `npx expo prebuild --platform android --no-install`로 재생성할 수 있다. 기존 tracked iOS host는 유지하며 `prebuild --clean`으로 덮어쓰지 않는다. 새 CNG 앱에서는 [Expo 공식 흐름](https://docs.expo.dev/workflow/continuous-native-generation/)을 따라 두 플랫폼 모두 자동 생성할 수 있다.
+The Android host is a local output generated from `app.json` and the SDK plugin, so it is not stored in git. Regenerate it with `npx expo prebuild --platform android --no-install`. The existing tracked iOS host is kept and is not overwritten with `prebuild --clean`. A new CNG app can generate both platforms by following the [official Expo workflow](https://docs.expo.dev/workflow/continuous-native-generation/).
 
-실제 개발 앱 검증은 아래 명령을 사용한다. 앱을 설치·실행하고 localhost Metro를 시작한 뒤, 공개 CI 서명 키로 빌드한 테스트 artifact와 임시 CEK 경로를 지정한다. 마이크 payload를 저장하거나 송신하지 않고 metadata만 검사하며, 재생은 합성 WAV로 검사한다.
+To verify the real development app, use the commands below. Install and launch the app, start Metro on localhost, and then pass the paths of a test artifact built with the public CI signing key and of a temporary CEK. The probe does not save or send microphone payloads and checks only their metadata; playback is checked with a synthetic WAV.
 
 ```sh
 NODE_OPTIONS=--dns-result-order=ipv4first CI=1 npx expo start --dev-client --localhost --port 8088
@@ -87,19 +87,19 @@ TELLUS_ENGINE_TEST_LICENSE=1 METRO_URL=http://localhost:8088 node scripts/native
   /path/to/Tellus-audio-engine ./node_modules/@tellus-ai/audio-sdk-mobile/vendor/ios/models /path/to/test-content-key.txt
 ```
 
-Android에서는 `adb reverse tcp:8088 tcp:8088`을 설정하고 `ANDROID_SERIAL=emulator-5554`를 추가한다. probe가 테스트 승인 서버의 임시 포트도 자동으로 reverse한다. 승인 전 시작 거부, FE·VAD 모델 로드, 합성 재생 완료·취소, pause/reset/reconnect/stop-start, 정지 상태의 native 승인 만료를 검증한다. Android에서는 만료된 마이크 foreground service가 종료되었는지도 확인한다.
+On Android, set up `adb reverse tcp:8088 tcp:8088` and add `ANDROID_SERIAL=emulator-5554`. The probe also reverses the temporary port of the test approval server by itself. It verifies that start is refused before approval, that the FE and VAD models load, that synthetic playback completes and can be cancelled, pause/reset/reconnect/stop-start, and that a native approval expires while stopped. On Android it also checks that the microphone foreground service has stopped after the expiry.
 
 
-CI(`.github/workflows/examples.yml`)는 secret 없이 모든 PR에서 설치 회귀 테스트와 `npm run verify:pre-commit`, 그리고 API 키가 Expo 설정에 들어가지 않는지를 검사한다. 엔진 설치와 실제 iOS Simulator·Android Emulator probe는 CI에서 실행하지 않으므로 위 명령으로 로컬에서 실행한다.
+CI (`.github/workflows/examples.yml`) runs without secrets on every PR: the install regression test, `npm run verify:pre-commit`, and a check that the API key does not end up in the Expo config. CI does not install the engine or run the real iOS Simulator and Android Emulator probes, so run them locally with the commands above.
 
-`eas.json`은 로컬 검토용 Debug 개발 프로필을 준비하며 EAS 서명·배포는 수행하지 않는다.
+`eas.json` provides a Debug development profile for local review; it does not do EAS signing or distribution.
 
-## 로컬 캡처 음성 다운로드
+## Downloading captured audio
 
-**Start → Stop → Download Audio** 순서로 SDK가 캡처한 음성을 `tellus-recording-<timestamp>.ogg` 파일로 저장한다. 기존 SDK Opus 프레임을 Ogg 컨테이너에 담으므로 번역용 전송 설정은 유지한다.
+Press **Start → Stop → Download Audio** to save the audio that the SDK captured as a `tellus-recording-<timestamp>.ogg` file. The file puts the existing Opus frames of the SDK in an Ogg container, so the transport settings for translation stay the same.
 
-저장 위치는 **Expo 개발 서버를 실행하는 Mac의 `~/download`**이며, 현재 Mac에서는 `/Users/lucas/download`이다. iOS·Android에서 JS 번들을 제공하는 Metro 서버에 파일을 전송하고, `metro.config.js`의 저장 middleware가 소문자 `download` 폴더를 생성해 저장한다. 서버 주소는 React Native `SourceCode`의 HTTP(S) 번들 URL 또는 Expo `hostUri`에서 얻는다. 완료 후 Mac의 실제 저장 경로를 표시한다. 기존 파일은 덮어쓰지 않는다.
+The file is saved in **`~/download` on the Mac that runs the Expo development server** (for example `/Users/<user>/download`). On iOS and Android, the app sends the file to the Metro server that serves the JS bundle, and the save middleware in `metro.config.js` creates the lowercase `download` folder and saves it there. The server address comes from the HTTP(S) bundle URL of React Native `SourceCode` or from Expo `hostUri`. When it is done, the app shows the real path on the Mac. Existing files are not overwritten.
 
-이 기능은 로컬 Expo 개발 서버 연결이 필요하다. 저장도 API 호출처럼 이 Mac(loopback)과 `TELLUS_EXAMPLE_API_CLIENTS`의 주소에서만 받는다. `metro.config.js` 변경 후에는 Metro를 재시작한다. 기기·시뮬레이터가 연결된 Mac에 저장하며, 서버 연결 또는 파일 저장에 실패하면 오류를 표시하고 재시도할 수 있게 녹음 데이터를 유지한다. 앱 내부나 기기의 Download 폴더로 우회 저장하지 않는다. 별도 다운로드 네이티브 모듈이나 저장소 권한은 사용하지 않는다.
+This feature needs a connection to the local Expo development server. Like the API calls, a save is accepted only from this Mac (loopback) and from the addresses in `TELLUS_EXAMPLE_API_CLIENTS`. Restart Metro after changing `metro.config.js`. The file is saved on the Mac that the device or simulator is connected to. If the server cannot be reached or the save fails, the app shows an error and keeps the recording so that you can try again. It does not fall back to saving inside the app or in the Download folder of the device. No separate native download module or storage permission is used.
 
-Pause/Resume과 재연결 전후에 캡처한 음성은 한 파일에 포함한다. 캡처하지 않은 일시정지·연결 중단 시간은 생략하며, 오류 종료 후에도 이미 캡처한 음성은 저장할 수 있다. 음성은 메모리에 보관하다 다음 Start 또는 앱 종료 시 지우므로 새 세션 시작 전에 다운로드한다.
+Audio captured before and after Pause/Resume and reconnects goes into one file. Time that was not captured, while paused or disconnected, is left out. After a session ends with an error, the audio already captured can still be saved. The audio is kept in memory and cleared on the next Start or when the app quits, so download it before you start a new session.
