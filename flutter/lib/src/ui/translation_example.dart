@@ -10,22 +10,9 @@ import '../realtime/realtime_translation_session.dart';
 import '../realtime/types.dart';
 import 'connection_status.dart';
 import 'denoise_control.dart';
+import 'language_chips.dart';
 import 'styles.dart';
 import 'translation_list.dart';
-
-const _languages = {
-  'ko-KR': '한국어 (Korean)',
-  'en-US': 'English',
-  'zh-CN': '中文 (Chinese)',
-  'ja-JP': '日本語 (Japanese)',
-  'vi-VN': 'Tiếng Việt (Vietnamese)',
-  'ru-RU': 'Русский (Russian)',
-  'de-DE': 'Deutsch (German)',
-  'th-TH': 'ไทย (Thai)',
-  'pl-PL': 'Polski (Polish)',
-  'es-ES': 'Español (Spanish)',
-  'fr-FR': 'Français (French)',
-};
 
 // No session is running: Start and Download Audio are possible.
 const _stoppedPhases = {SessionPhase.idle, SessionPhase.ended, SessionPhase.error};
@@ -164,17 +151,17 @@ class _TranslationExampleState extends State<TranslationExample> {
               if (!RealtimeSpeechConfig.apiKeyConfigured)
                 const ErrorText('Set API_KEY in flutter/.env and restart npm start.'),
 
-              _LanguageChips(
+              LanguageChips(
                 label: 'Source Language',
-                selected: _sourceLanguage,
+                selected: {_sourceLanguage},
                 enabled: !active,
-                onChanged: (code) => setState(() => _sourceLanguage = code),
+                onSelected: (code) => setState(() => _sourceLanguage = code),
               ),
-              _LanguageChips(
+              LanguageChips(
                 label: 'Target Language',
-                selected: _targetLanguage,
+                selected: {_targetLanguage},
                 enabled: !active,
-                onChanged: (code) => setState(() => _targetLanguage = code),
+                onSelected: (code) => setState(() => _targetLanguage = code),
               ),
               DenoiseToggle(
                 snapshot: snapshot.denoise,
@@ -224,41 +211,6 @@ class _TranslationExampleState extends State<TranslationExample> {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _LanguageChips extends StatelessWidget {
-  const _LanguageChips({required this.label, required this.selected, required this.enabled, required this.onChanged});
-
-  final String label;
-  final String selected;
-  final bool enabled;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: const TextStyle(color: AppColors.label, fontSize: 13, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 7),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final MapEntry(key: code, value: name) in _languages.entries)
-                ChoiceChip(
-                  label: Text(name),
-                  selected: code == selected,
-                  showCheckmark: false,
-                  onSelected: enabled ? (_) => onChanged(code) : null,
-                ),
-            ],
-          ),
-        ],
       ),
     );
   }

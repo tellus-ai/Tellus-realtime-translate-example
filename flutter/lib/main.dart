@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'src/ui/home_screen.dart';
 import 'src/ui/styles.dart';
-import 'src/ui/translation_example.dart';
 
 void main() => runApp(const TranslationApp());
 
@@ -13,7 +13,7 @@ class TranslationApp extends StatelessWidget {
     return MaterialApp(
       title: 'Tellus Translation',
       theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: AppColors.primary, primary: AppColors.primary)),
-      home: const TranslationExample(),
+      home: const HomeScreen(),
     );
   }
 }
