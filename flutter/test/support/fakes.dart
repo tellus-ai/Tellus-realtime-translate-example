@@ -39,7 +39,9 @@ class FakeMicrophone implements MicrophoneRecorder {
   /// Each socket that was given to the engine approval, and whether it was open at that moment.
   final authorizations = <(EngineAuthorizationSocket, bool)>[];
 
-  /// The token that the last engine approval sent on `/v1/audio`, and how it gets the next one.
+  /// The session that the last engine approval named, the token it sent on `/v1/audio`, and how it
+  /// gets the next one.
+  String? authorizedSession;
   String? authorizedWith;
   Future<String> Function()? getAccessToken;
 
@@ -73,6 +75,7 @@ class FakeMicrophone implements MicrophoneRecorder {
     void Function(Object error) onError,
   ) async {
     authorizations.add((socket, socket.isOpen));
+    authorizedSession = conversationId;
     this.getAccessToken = getAccessToken;
     _onAuthorizationError = onError;
     authorizedWith = await getAccessToken();
